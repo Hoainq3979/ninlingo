@@ -7,9 +7,18 @@ param(
   [string]$DbRepo  = "ninlingo-db"
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $AppDir
+
+function Test-GhRepo([string]$FullName) {
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "SilentlyContinue"
+  gh repo view $FullName 1>$null 2>$null
+  $ok = ($LASTEXITCODE -eq 0)
+  $ErrorActionPreference = $prev
+  return $ok
+}
 
 Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host "  NinLingo -> GitHub Pages + GitHub Database " -ForegroundColor Cyan
@@ -54,13 +63,12 @@ if ($status) {
 }
 
 # 3. Create or update public web repo (ninlingo)
-$webExists = $true
-gh repo view "$owner/$WebRepo" 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) { $webExists = $false }
+$webExists = Test-GhRepo "$owner/$WebRepo"
 
 if (-not $webExists) {
   Write-Host "`n[1/3] Dang tao repo web cong khai: $owner/$WebRepo ..." -ForegroundColor Cyan
   gh repo create "$owner/$WebRepo" --public --description "NinLingo - Ung dung hoc tieng Trung hang ngay (HSK 1-4, 300 mau cau, Shadowing, Tu dien Pinyin)" --source="$AppDir" --remote=origin --push
+  if ($LASTEXITCODE -ne 0) { throw "Tao repo $owner/$WebRepo that bai." }
 } else {
   Write-Host "`n[1/3] Dang day code moi nhat len $owner/$WebRepo ..." -ForegroundColor Cyan
   $hasOrigin = git remote get-url origin 2>$null
@@ -68,27 +76,24 @@ if (-not $webExists) {
     git remote add origin "https://github.com/$owner/$WebRepo.git"
   }
   git push -u origin main
+  if ($LASTEXITCODE -ne 0) { throw "Day code len $owner/$WebRepo that bai." }
 }
 
 # 4. Enable GitHub Pages (workflow build type)
 Write-Host "`n[2/3] Dang bat GitHub Pages cho $owner/$WebRepo ..." -ForegroundColor Cyan
-try {
-  gh api --method POST "repos/$owner/$WebRepo/pages" -f build_type=workflow 2>$null | Out-Null
-} catch {
-  try {
-    gh api --method PUT "repos/$owner/$WebRepo/pages" -f build_type=workflow 2>$null | Out-Null
-  } catch {}
+gh api --method POST "repos/$owner/$WebRepo/pages" -f build_type=workflow 1>$null 2>$null
+if ($LASTEXITCODE -ne 0) {
+  gh api --method PUT "repos/$owner/$WebRepo/pages" -f build_type=workflow 1>$null 2>$null
 }
 
 # 5. Create PRIVATE GitHub Database repo (ninlingo-db) & seed db/accounts_store.json
-$dbExists = $true
-gh repo view "$owner/$DbRepo" 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) { $dbExists = $false }
+$dbExists = Test-GhRepo "$owner/$DbRepo"
 
 if (-not $dbExists) {
   Write-Host "`n[3/3] Dang tao kho Database RIENG TU (Private): $owner/$DbRepo ..." -ForegroundColor Cyan
   gh repo create "$owner/$DbRepo" --private --description "NinLingo Private User Database (accounts, learners & learning progress)" --add-readme
-  Start-Sleep -Seconds 2
+  if ($LASTEXITCODE -ne 0) { throw "Tao repo $owner/$DbRepo that bai." }
+  Start-Sleep -Seconds 3
   $seedJson = '{"accounts":{},"states":{}}'
   if (Test-Path (Join-Path $AppDir "data\accounts_store.json")) {
     $seedJson = Get-Content -Raw -Encoding UTF8 (Join-Path $AppDir "data\accounts_store.json")
@@ -97,7 +102,8 @@ if (-not $dbExists) {
   gh api --method PUT "repos/$owner/$DbRepo/contents/db/accounts_store.json" `
     -f message="init: NinLingo private database" `
     -f content="$b64" `
-    -f branch="main" | Out-Null
+    -f branch="main" 1>$null
+  if ($LASTEXITCODE -ne 0) { throw "Khoi tao db/accounts_store.json that bai." }
   Write-Host "[OK] Da khoi tao db/accounts_store.json trong repo rieng tu $owner/$DbRepo!" -ForegroundColor Green
 } else {
   Write-Host "`n[3/3] Kho Database $owner/$DbRepo da ton tai - giu nguyen du lieu hien co." -ForegroundColor Green
