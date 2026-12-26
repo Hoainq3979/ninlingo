@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Dong goi va day web NinLingo len GitHub Pages + tao kho Database rieng tu ninlingo-db.
 #>
