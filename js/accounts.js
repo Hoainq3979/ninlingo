@@ -339,6 +339,10 @@ export async function signInWithEmail({ email = '', password = '' }) {
   if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Vui lòng nhập địa chỉ email hợp lệ.');
   if (!password) throw new Error('Vui lòng nhập mật khẩu.');
 
+  if (isGithubDbReady()) {
+    await syncWithGithubNow('pull').catch(() => {});
+  }
+
   let acc;
   if (useServerApi()) {
     const res = await apiReq('/api/auth/login', {
@@ -371,6 +375,10 @@ export async function signInWithEmail({ email = '', password = '' }) {
 }
 
 export async function signInWithGoogle({ credential = '', email = '', name = '', picture = '' }) {
+  if (isGithubDbReady()) {
+    await syncWithGithubNow('pull').catch(() => {});
+  }
+
   let acc;
   if (useServerApi()) {
     const res = await apiReq('/api/auth/google', {
@@ -511,9 +519,9 @@ export async function fetchAccount(accountId) {
   };
 }
 
-export async function createLearner(payload, inheritCurrentGuest = false) {
+export async function createLearner(payload, inheritCurrentGuest = false, autoSelect = true) {
   const acc = S.auth.account;
-  if (!acc) throw new Error('Vui lòng đăng nhập tài khoản Google trước');
+  if (!acc) throw new Error('Vui lòng đăng nhập tài khoản trước');
 
   const initialState = inheritCurrentGuest ? exportCurrentState() : getDefaultLearnerState(payload.dailyGoal || 100);
   initialState.settings = {
@@ -550,7 +558,11 @@ export async function createLearner(payload, inheritCurrentGuest = false) {
   }
 
   S.auth.account = await fetchAccount(acc.id);
-  await selectLearner(created.id);
+  if (autoSelect) {
+    await selectLearner(created.id);
+  } else {
+    notifyState();
+  }
   scheduleGithubPush(`learner: add ${created.name}`);
   return created;
 }

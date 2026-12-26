@@ -348,7 +348,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
           await signInWithGoogle({ credential });
           sfx.win();
           toast(`Đã đăng nhập Google: ${S.auth.account.email}`);
-          pickerFormMode = (S.auth.account.learners || []).length === 0 ? 'create' : null;
+          pickerFormMode = null;
           draw();
         } catch (err) {
           showErr(err.message || String(err));
@@ -374,7 +374,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
         await signInWithGoogle({ email, name });
         sfx.win();
         toast(`Đăng nhập Google thành công! Hãy chọn người học.`);
-        pickerFormMode = (S.auth.account.learners || []).length === 0 ? 'create' : null;
+        pickerFormMode = null;
         draw();
       } catch (err) {
         showErr(err.message || String(err));
@@ -392,7 +392,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
           await signInWithEmail({ email, password });
           sfx.win();
           toast(`Chào mừng ${S.auth.account.name}! Hãy chọn tài khoản người học.`);
-          pickerFormMode = (S.auth.account.learners || []).length === 0 ? 'create' : null;
+          pickerFormMode = null;
           draw();
         } catch (err) {
           showErr(err.message || String(err));
@@ -416,8 +416,8 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
         try {
           await registerWithEmail({ email, password: pass, name });
           sfx.win();
-          toast('🎉 Đăng ký thành công! Hãy tạo hồ sơ người học đầu tiên.');
-          pickerFormMode = (S.auth.account.learners || []).length === 0 ? 'create' : null;
+          toast('🎉 Đăng ký thành công! Chọn hoặc tạo người học để bắt đầu.');
+          pickerFormMode = null;
           draw();
         } catch (err) {
           showErr(err.message || String(err));
@@ -436,7 +436,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
             await signInWithGoogle({ email, name });
             sfx.ok();
             toast(`Chào mừng trở lại, ${S.auth.account.name}! Chọn người học để bắt đầu.`);
-            pickerFormMode = (S.auth.account.learners || []).length === 0 ? 'create' : null;
+            pickerFormMode = null;
             draw();
           } catch (err) {
             showErr(err.message || String(err));
@@ -497,10 +497,10 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
     const selStart = lr?.startLesson ?? 0;
 
     return `
-      <section class="card" style="max-width:860px;margin:0 auto 22px;border-color:var(--primary);text-align:left" id="pickerLrFormCard">
+      <section class="card" style="max-width:960px;width:100%;margin:0 auto 22px;border-color:var(--primary);text-align:left" id="pickerLrFormCard">
         <div class="row-between" style="margin-bottom:14px">
-          <h2 style="margin:0">${isEdit ? `✏️ Chỉnh sửa hồ sơ — ${esc(lr.name)}` : (isFirstLearner ? '✨ Tạo hồ sơ người học đầu tiên' : '✨ Thêm người học mới')}</h2>
-          ${!isFirstLearner ? '<button type="button" class="icon-btn sm" id="cancelPickerForm" aria-label="Đóng">✕</button>' : ''}
+          <h2 style="margin:0">${isEdit ? `✏️ Chỉnh sửa hồ sơ — ${esc(lr.name)}` : '✨ Tạo thêm người học mới'}</h2>
+          <button type="button" class="icon-btn sm" id="cancelPickerForm" aria-label="Đóng">✕</button>
         </div>
 
         <form id="pickerLrForm" class="stack-v">
@@ -570,9 +570,10 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
             </label>
           </div>
 
-          <div class="row" style="justify-content:flex-end;margin-top:6px">
-            ${!isFirstLearner ? '<button type="button" class="btn" id="cancelPickerFormBtn">Hủy</button>' : ''}
-            <button type="submit" class="btn pri lg">${isEdit ? 'Lưu thay đổi' : '✓ Tạo hồ sơ & Vào học ngay'}</button>
+          <div class="row" style="justify-content:flex-end;gap:8px;margin-top:6px;flex-wrap:wrap">
+            <button type="button" class="btn" id="cancelPickerFormBtn">Hủy</button>
+            ${!isEdit ? '<button type="button" class="btn" id="saveToListOnlyBtn">+ Lưu vào danh sách</button>' : ''}
+            <button type="submit" class="btn pri">${isEdit ? 'Lưu thay đổi' : '✓ Tạo & Vào học ngay'}</button>
           </div>
         </form>
       </section>
@@ -582,9 +583,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
   function renderStage2Picker() {
     const acc = S.auth.account;
     const learners = acc?.learners || [];
-    if (learners.length === 0 && !pickerFormMode) {
-      pickerFormMode = 'create';
-    }
+    const ghReady = isGithubDbReady();
 
     root.innerHTML = `
       <div class="gate-wrap">
@@ -608,8 +607,17 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
           }
 
           <div class="picker-head">
-            <h1>Ai đang học hôm nay?</h1>
-            <p class="mut">Chọn hồ sơ người học bên dưới để mở giao diện học tập, lộ trình và tiến trình riêng của bạn.</p>
+            <h1>Chọn tài khoản người học</h1>
+            <p class="mut">Chọn một người học trong danh sách bên dưới để mở giao diện học tập, hoặc tạo thêm người học mới nếu cần.</p>
+          </div>
+
+          <!-- Section Header: Learner List + Prominent Create New Learner Button -->
+          <div class="picker-list-bar">
+            <div class="row" style="gap:8px">
+              <h2 style="margin:0;font-size:19px">Danh sách người học</h2>
+              <span class="tag pri">${learners.length} người học</span>
+            </div>
+            <button type="button" class="btn pri" id="pickerCreateBtn">+ Tạo thêm người học mới</button>
           </div>
 
           ${pickerFormMode ? renderLearnerForm(pickerEditLearner, learners.length === 0) : ''}
@@ -647,11 +655,21 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
 
                   <button type="button" class="card card-hover picker-add-card" id="pickerAddTile">
                     <div class="picker-add-ico">➕</div>
-                    <strong>Thêm người học mới</strong>
-                    <span class="mut" style="font-size:13px">Tạo thêm hồ sơ với lộ trình riêng</span>
+                    <strong>Tạo thêm người học mới</strong>
+                    <span class="mut" style="font-size:13px">Mỗi người 1 lộ trình & tiến trình riêng</span>
                   </button>
                 </div>`
-              : ''
+              : `<section class="card picker-empty-card">
+                  <div style="font-size:48px;line-height:1">🐼</div>
+                  <h3 style="margin:10px 0 6px">Chưa có người học nào trong tài khoản này</h3>
+                  <p class="mut" style="max-width:460px;margin:0 auto 16px;font-size:14px">
+                    Bấm <b>Tạo thêm người học mới</b> để tạo hồ sơ đầu tiên và chọn lộ trình học phù hợp.
+                  </p>
+                  <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap">
+                    <button type="button" class="btn pri lg" id="pickerEmptyCreateBtn">+ Tạo người học mới</button>
+                    ${ghReady ? '<button type="button" class="btn" id="pickerEmptySyncBtn">🔄 Tải lại từ GitHub DB</button>' : ''}
+                  </div>
+                </section>`
           }
         </main>
       </div>
@@ -715,15 +733,21 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
       };
     }
 
+    const openCreateForm = () => {
+      pickerFormMode = 'create';
+      pickerEditLearner = null;
+      draw();
+      $('#pickerLrFormCard', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $('#pLrName', root)?.focus();
+    };
+    const topCreateBtn = $('#pickerCreateBtn', root);
+    if (topCreateBtn) topCreateBtn.onclick = openCreateForm;
     const addTile = $('#pickerAddTile', root);
-    if (addTile) {
-      addTile.onclick = () => {
-        pickerFormMode = 'create';
-        pickerEditLearner = null;
-        draw();
-        $('#pLrName', root)?.focus();
-      };
-    }
+    if (addTile) addTile.onclick = openCreateForm;
+    const emptyCreateBtn = $('#pickerEmptyCreateBtn', root);
+    if (emptyCreateBtn) emptyCreateBtn.onclick = openCreateForm;
+    const emptySyncBtn = $('#pickerEmptySyncBtn', root);
+    if (emptySyncBtn && syncBtn) emptySyncBtn.onclick = () => syncBtn.click();
 
     $$('[data-enter-lr]', root).forEach((card) => {
       const enter = async () => {
@@ -803,11 +827,10 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
       };
     });
 
-    $('#pickerLrForm', root).onsubmit = async (e) => {
-      e.preventDefault();
+    const readPayload = () => {
       const rmId = $('#pLrRoadmap', root).value;
       const tpl = ROADMAP_TEMPLATES[rmId] || ROADMAP_TEMPLATES['fast-hsk12'];
-      const payload = {
+      return {
         name: $('#pLrName', root).value.trim(),
         note: $('#pLrNote', root).value.trim(),
         avatar: $('#pLrAvatar', root).value,
@@ -818,6 +841,32 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
         dailyPhrases: Number($('#pLrPhrases', root).value),
         startLesson: Number($('#pLrStart', root).value),
       };
+    };
+
+    const saveListBtn = $('#saveToListOnlyBtn', root);
+    if (saveListBtn) {
+      saveListBtn.onclick = async () => {
+        const payload = readPayload();
+        if (!payload.name) {
+          $('#pLrName', root)?.reportValidity();
+          return;
+        }
+        try {
+          await createLearner(payload, false, false);
+          pickerFormMode = null;
+          pickerEditLearner = null;
+          sfx.ok();
+          toast(`✅ Đã thêm "${payload.name}" vào danh sách người học!`);
+          draw();
+        } catch (err) {
+          toast('Lỗi: ' + err.message);
+        }
+      };
+    }
+
+    $('#pickerLrForm', root).onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = readPayload();
       if (!payload.name) return;
 
       try {
@@ -829,7 +878,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
           pickerEditLearner = null;
           draw();
         } else {
-          await createLearner(payload, false);
+          await createLearner(payload, false, true);
           pickerFormMode = null;
           pickerEditLearner = null;
           sfx.win();

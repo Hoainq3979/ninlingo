@@ -1570,6 +1570,27 @@ body.gate-mode #miniPlayer {
   font-size: 15px;
 }
 
+.picker-list-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto 16px;
+}
+
+.picker-empty-card {
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  padding: 38px 20px;
+  border-style: dashed;
+  border-width: 2px;
+}
+
 .picker-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
