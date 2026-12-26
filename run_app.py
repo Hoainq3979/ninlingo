@@ -202,6 +202,8 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                         "name": a["name"],
                         "picture": a.get("picture", ""),
                         "authMode": a.get("authMode", "local"),
+                        "googleLinked": bool(a.get("googleLinked") or str(a.get("authMode", "")).startswith("google")),
+                        "hasPassword": bool(a.get("passwordHash")),
                         "learnerCount": len(a.get("learners", [])),
                     }
                     for a in store["accounts"].values()
@@ -273,6 +275,106 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "googleClientId": cfg["googleClientId"]})
             return
 
+        if path == "/api/auth/register":
+            email = str(body.get("email") or "").strip().lower()
+            name = str(body.get("name") or "").strip() or email.split("@")[0]
+            pw_salt = str(body.get("passwordSalt") or "").strip()
+            pw_hash = str(body.get("passwordHash") or "").strip()
+            if not email or "@" not in email:
+                self._send_json({"error": "Vui lòng nhập email hợp lệ."}, 400)
+                return
+            if not pw_hash:
+                self._send_json({"error": "Thiếu mật khẩu hợp lệ."}, 400)
+                return
+            now_ms = int(time.time() * 1000)
+            with STORE_LOCK:
+                store = load_store()
+                existing = next(
+                    (a for a in store["accounts"].values() if a.get("email", "").lower() == email),
+                    None,
+                )
+                if existing:
+                    if existing.get("passwordHash"):
+                        self._send_json({"error": "Email này đã được đăng ký. Vui lòng đăng nhập."}, 409)
+                        return
+                    existing["passwordSalt"] = pw_salt
+                    existing["passwordHash"] = pw_hash
+                    existing["name"] = name or existing.get("name", "")
+                    acc = existing
+                else:
+                    acc_id = make_account_id(email)
+                    acc = {
+                        "id": acc_id,
+                        "email": email,
+                        "name": name,
+                        "picture": "",
+                        "authMode": "email_password",
+                        "googleLinked": False,
+                        "passwordSalt": pw_salt,
+                        "passwordHash": pw_hash,
+                        "createdAt": now_ms,
+                        "lastLoginAt": now_ms,
+                        "learners": [],
+                    }
+                    store["accounts"][acc_id] = acc
+                save_store(store)
+                self._send_json({"account": acc}, 201)
+            return
+
+        if path == "/api/auth/login":
+            email = str(body.get("email") or "").strip().lower()
+            password = str(body.get("password") or "")
+            if not email or not password:
+                self._send_json({"error": "Vui lòng nhập đầy đủ email và mật khẩu."}, 400)
+                return
+            with STORE_LOCK:
+                store = load_store()
+                acc = next(
+                    (a for a in store["accounts"].values() if a.get("email", "").lower() == email),
+                    None,
+                )
+                if not acc:
+                    self._send_json({"error": "Không tìm thấy tài khoản với email này."}, 404)
+                    return
+                stored_hash = acc.get("passwordHash") or ""
+                if not stored_hash:
+                    self._send_json({"error": "Tài khoản này đang đăng nhập bằng Google (chưa có mật khẩu)."}, 401)
+                    return
+                salt = acc.get("passwordSalt") or ""
+                cand = "sha256:" + hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
+                if cand != stored_hash:
+                    self._send_json({"error": "Mật khẩu không chính xác."}, 401)
+                    return
+                acc["lastLoginAt"] = int(time.time() * 1000)
+                save_store(store)
+                self._send_json({"account": acc})
+            return
+
+        m = re.fullmatch(r"/api/account/([A-Za-z0-9_-]+)/link-google", path)
+        if m:
+            acc_id = m.group(1)
+            g_email = str(body.get("googleEmail") or "").strip().lower()
+            g_pic = str(body.get("picture") or "").strip()
+            g_name = str(body.get("name") or "").strip()
+            if not g_email or "@" not in g_email:
+                self._send_json({"error": "Email Google không hợp lệ."}, 400)
+                return
+            with STORE_LOCK:
+                store = load_store()
+                acc = store["accounts"].get(acc_id)
+                if not acc:
+                    self._send_json({"error": "Account not found"}, 404)
+                    return
+                acc["googleLinked"] = True
+                acc["googleEmail"] = g_email
+                if g_pic:
+                    acc["picture"] = g_pic
+                if g_name and not acc.get("name"):
+                    acc["name"] = g_name
+                save_store(store)
+                self._send_json({"account": acc})
+            return
+
         if path == "/api/auth/google":
             cfg = load_config()
             credential = str(body.get("credential") or "").strip()
@@ -304,7 +406,15 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
 
             with STORE_LOCK:
                 store = load_store()
-                acc = store["accounts"].get(acc_id)
+                acc = next(
+                    (
+                        a
+                        for a in store["accounts"].values()
+                        if a.get("email", "").lower() == email
+                        or a.get("googleEmail", "").lower() == email
+                    ),
+                    store["accounts"].get(acc_id),
+                )
                 if not acc:
                     acc = {
                         "id": acc_id,
@@ -312,7 +422,10 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                         "name": name,
                         "picture": picture,
                         "authMode": auth_mode,
+                        "googleLinked": True,
+                        "googleEmail": email,
                         "createdAt": now_ms,
+                        "lastLoginAt": now_ms,
                         "learners": [],
                     }
                     store["accounts"][acc_id] = acc
@@ -320,7 +433,10 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                     acc["name"] = name or acc["name"]
                     if picture:
                         acc["picture"] = picture
-                    acc["authMode"] = auth_mode
+                    acc["googleLinked"] = True
+                    acc["googleEmail"] = email
+                    if auth_mode == "google_oauth" or not acc.get("passwordHash"):
+                        acc["authMode"] = auth_mode
                     acc["lastLoginAt"] = now_ms
                 save_store(store)
                 self._send_json({"account": acc})

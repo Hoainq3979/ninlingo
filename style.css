@@ -1323,3 +1323,358 @@ textarea { min-height: 110px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ==========================================================================
+   Mandatory Full-Screen Auth Gate & Learner Profile Picker
+   ========================================================================== */
+body.gate-mode #shell,
+body.gate-mode #mobileBottomNav,
+body.gate-mode #miniPlayer {
+  display: none !important;
+}
+
+.auth-gate-root {
+  min-height: 100dvh;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(200, 60, 60, 0.09), transparent 42%),
+    radial-gradient(circle at 88% 85%, rgba(217, 119, 6, 0.08), transparent 42%),
+    var(--bg);
+}
+
+.gate-wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 18px 20px 44px;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.gate-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.gate-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.gate-brand strong {
+  display: block;
+  font-size: 19px;
+  line-height: 1.1;
+  color: var(--fg);
+}
+.gate-brand small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted-fg);
+}
+
+.gate-account-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1.5px solid var(--border);
+}
+
+.gate-acc-av {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 15px;
+  flex: none;
+}
+
+.gate-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 26px 0 12px;
+}
+
+.auth-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 440px);
+  gap: 32px;
+  align-items: center;
+}
+
+.auth-hero h1 {
+  font-size: clamp(28px, 4.2vw, 42px);
+  line-height: 1.16;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+.auth-hero h1 span {
+  color: var(--primary);
+}
+
+.auth-steps-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.auth-step-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1.5px solid var(--border);
+}
+.auth-step-pill.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.auth-step-pill .step-n {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--fg);
+  font-weight: 800;
+  font-size: 13.5px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.auth-step-pill.on .step-n {
+  background: var(--primary);
+  color: #fff;
+}
+.auth-step-pill strong {
+  display: block;
+  font-size: 14px;
+}
+.auth-step-pill small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted-fg);
+}
+
+.auth-card {
+  padding: 24px;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+}
+
+.auth-lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.google-btn {
+  width: 100%;
+  justify-content: center;
+  background: var(--card);
+  color: var(--fg);
+  border: 1.5px solid var(--border-dark);
+  border-bottom: 3.5px solid var(--border-dark);
+  padding: 11px 14px;
+  font-weight: 700;
+  font-size: 14.5px;
+}
+.google-btn:hover {
+  border-color: var(--primary);
+  background: var(--bg-subtle);
+}
+
+.google-inline-box {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+  border: 1.5px dashed var(--primary);
+  gap: 9px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  color: var(--muted-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.auth-err {
+  padding: 10px 12px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+  background: var(--primary-soft);
+  border: 1.5px solid var(--primary);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.auth-saved-box {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.gate-gh-drawer {
+  margin-top: 22px;
+  border-top: 4px solid var(--info);
+}
+
+/* Stage 2: Full-Screen Learner Profile Picker */
+.picker-main {
+  justify-content: flex-start;
+  padding-top: 28px;
+}
+
+.picker-head {
+  text-align: center;
+  max-width: 560px;
+  margin: 0 auto 26px;
+}
+.picker-head h1 {
+  font-size: clamp(26px, 4vw, 36px);
+  margin: 0 0 8px;
+}
+.picker-head p {
+  margin: 0;
+  font-size: 15px;
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.picker-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 26px 18px 18px;
+  border-top: 5px solid var(--lr-color, var(--primary));
+  cursor: pointer;
+}
+.picker-card .lr-stats {
+  margin-top: auto !important;
+  padding-top: 10px;
+}
+.picker-card .picker-note {
+  font-size: 12.5px;
+  margin-top: 6px;
+  margin-bottom: 12px;
+}
+.picker-card:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+.picker-card-actions {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 5px;
+}
+.picker-av {
+  width: 76px;
+  height: 76px;
+  border-radius: 22px;
+  border: 2.5px solid;
+  display: grid;
+  place-items: center;
+  font-size: 40px;
+  margin-bottom: 10px;
+}
+.picker-name {
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.picker-add-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 270px;
+  border: 2px dashed var(--border-dark);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  text-align: center;
+}
+.picker-add-card:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.picker-add-ico {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+}
+
+@media (max-width: 860px) {
+  .auth-layout {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .auth-card {
+    order: -1;
+  }
+  .auth-hero {
+    text-align: center;
+  }
+  .auth-steps-preview {
+    text-align: left;
+  }
+}
+
+@media (max-width: 480px) {
+  .gate-wrap {
+    padding: 12px 12px 32px;
+  }
+  .auth-card {
+    padding: 18px 14px;
+  }
+  .picker-grid {
+    grid-template-columns: 1fr;
+  }
+}

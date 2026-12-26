@@ -85,6 +85,7 @@ export function hydrateIcons(root = document) {
 export function toast(msg) {
   const stack = $('#toastStack');
   if (!stack) return;
+  while (stack.children.length >= 2) stack.firstElementChild.remove();
   const el = document.createElement('div');
   el.className = 'toast';
   el.textContent = msg;
@@ -412,6 +413,7 @@ export function initGlobalModals() {
   // Global shortcuts
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (document.body.classList.contains('gate-mode')) return;
       e.preventDefault();
       if (dictModal.hidden) openDictModal('');
       else closeDictModal();

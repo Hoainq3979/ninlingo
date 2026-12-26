@@ -212,6 +212,52 @@ export function setSavedSession(accountId, learnerId) {
   LS.set('authSession', { accountId, learnerId });
 }
 
+/* ---------- Password Hashing (SHA-256 salted, never stores plaintext) ---------- */
+function fallbackHash(str) {
+  let h1 = 0xdeadbeef ^ str.length;
+  let h2 = 0x41c6ce57 ^ str.length;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(16, '0');
+}
+
+async function hashPassword(password, salt) {
+  const input = `${salt}:${password}`;
+  try {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+      return 'sha256:' + [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch { /* fallback below */ }
+  return 'fnv:' + fallbackHash(input);
+}
+
+function makeSalt() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+function findAccountByEmail(accountsMap, email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return null;
+  return (
+    Object.values(accountsMap || {}).find(
+      (a) =>
+        String(a.email || '').trim().toLowerCase() === clean ||
+        String(a.googleEmail || '').trim().toLowerCase() === clean
+    ) || null
+  );
+}
+
+function makeClientAccountId(email) {
+  const clean = email.trim().toLowerCase();
+  return 'u_' + btoa(unescape(encodeURIComponent(clean))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 14);
+}
+
 /* ---------- Auth & Account Operations ---------- */
 export async function listAccounts() {
   if (useServerApi()) {
@@ -225,8 +271,103 @@ export async function listAccounts() {
     name: a.name,
     picture: a.picture || '',
     authMode: a.authMode || 'google_local',
+    googleLinked: Boolean(a.googleLinked || String(a.authMode || '').startsWith('google')),
+    hasPassword: Boolean(a.passwordHash),
     learnerCount: (a.learners || []).length,
   }));
+}
+
+export async function registerWithEmail({ email = '', password = '', name = '' }) {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanName = name.trim() || cleanEmail.split('@')[0];
+  if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Vui lòng nhập địa chỉ email hợp lệ.');
+  if (!password || password.length < 6) throw new Error('Mật khẩu cần tối thiểu 6 ký tự.');
+
+  const salt = makeSalt();
+  const passwordHash = await hashPassword(password, salt);
+
+  let acc;
+  if (useServerApi()) {
+    const res = await apiReq('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email: cleanEmail, name: cleanName, passwordSalt: salt, passwordHash }),
+    });
+    acc = res.account;
+  } else {
+    const st = getLocalStore();
+    const existing = findAccountByEmail(st.accounts, cleanEmail);
+    if (existing) {
+      if (existing.passwordHash) {
+        throw new Error('Email này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập.');
+      }
+      // Upgrade an existing Google-only account to also support password sign-in
+      existing.passwordSalt = salt;
+      existing.passwordHash = passwordHash;
+      existing.name = cleanName || existing.name;
+      acc = existing;
+    } else {
+      const id = makeClientAccountId(cleanEmail);
+      acc = {
+        id,
+        email: cleanEmail,
+        name: cleanName,
+        picture: '',
+        authMode: 'email_password',
+        googleLinked: false,
+        passwordSalt: salt,
+        passwordHash,
+        createdAt: Date.now(),
+        lastLoginAt: Date.now(),
+        learners: [],
+      };
+      st.accounts[id] = acc;
+    }
+    setLocalStore(st);
+  }
+
+  S.auth.account = await fetchAccount(acc.id);
+  // Always require selecting/creating a learner profile after registration
+  S.auth.learner = null;
+  setSavedSession(S.auth.account.id, null);
+  notifyState();
+  scheduleGithubPush(`auth: register ${S.auth.account.email}`);
+  return S.auth.account;
+}
+
+export async function signInWithEmail({ email = '', password = '' }) {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Vui lòng nhập địa chỉ email hợp lệ.');
+  if (!password) throw new Error('Vui lòng nhập mật khẩu.');
+
+  let acc;
+  if (useServerApi()) {
+    const res = await apiReq('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: cleanEmail, password }),
+    });
+    acc = res.account;
+  } else {
+    const st = getLocalStore();
+    const found = findAccountByEmail(st.accounts, cleanEmail);
+    if (!found) throw new Error('Không tìm thấy tài khoản với email này. Hãy đăng ký tài khoản mới hoặc đăng nhập bằng Google.');
+    if (!found.passwordHash) {
+      throw new Error('Tài khoản này đang liên kết Google (chưa đặt mật khẩu). Hãy bấm "Tiếp tục với Google" hoặc đặt mật khẩu ở tab Đăng ký.');
+    }
+    const candidate = await hashPassword(password, found.passwordSalt || '');
+    if (candidate !== found.passwordHash) {
+      throw new Error('Mật khẩu không chính xác. Vui lòng kiểm tra lại.');
+    }
+    found.lastLoginAt = Date.now();
+    setLocalStore(st);
+    acc = found;
+  }
+
+  S.auth.account = await fetchAccount(acc.id);
+  // Always show Learner Picker after sign-in so user explicitly picks who is learning
+  S.auth.learner = null;
+  setSavedSession(S.auth.account.id, null);
+  notifyState();
+  return S.auth.account;
 }
 
 export async function signInWithGoogle({ credential = '', email = '', name = '', picture = '' }) {
@@ -238,36 +379,112 @@ export async function signInWithGoogle({ credential = '', email = '', name = '',
     });
     acc = res.account;
   } else {
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Email Google không hợp lệ');
+    let cleanEmail = email.trim().toLowerCase();
+    let cleanName = name.trim();
+    let cleanPic = picture;
+    let authMode = 'google_local';
+
+    // Decode GIS JWT payload on static GitHub Pages when credential is present
+    if (credential) {
+      try {
+        const parts = credential.split('.');
+        const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
+        cleanEmail = String(payload.email || '').trim().toLowerCase();
+        cleanName = String(payload.name || cleanEmail.split('@')[0]).trim();
+        cleanPic = String(payload.picture || '');
+        authMode = 'google_oauth';
+      } catch {
+        throw new Error('Không đọc được mã xác thực từ Google.');
+      }
+    }
+
+    if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Email Google không hợp lệ.');
     const st = getLocalStore();
-    const id = 'g_' + btoa(unescape(encodeURIComponent(cleanEmail))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 14);
-    acc = st.accounts[id] || {
-      id,
-      email: cleanEmail,
-      name: name.trim() || cleanEmail.split('@')[0],
-      picture,
-      authMode: 'google_local',
-      createdAt: Date.now(),
-      learners: [],
-    };
-    acc.name = name.trim() || acc.name;
-    st.accounts[id] = acc;
+    const existing = findAccountByEmail(st.accounts, cleanEmail);
+    if (existing) {
+      existing.name = cleanName || existing.name;
+      if (cleanPic) existing.picture = cleanPic;
+      existing.googleLinked = true;
+      existing.googleEmail = cleanEmail;
+      if (authMode === 'google_oauth' || !existing.passwordHash) existing.authMode = authMode;
+      existing.lastLoginAt = Date.now();
+      acc = existing;
+    } else {
+      const id = 'g_' + btoa(unescape(encodeURIComponent(cleanEmail))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 14);
+      acc = {
+        id,
+        email: cleanEmail,
+        name: cleanName || cleanEmail.split('@')[0],
+        picture: cleanPic,
+        authMode,
+        googleLinked: true,
+        googleEmail: cleanEmail,
+        createdAt: Date.now(),
+        lastLoginAt: Date.now(),
+        learners: [],
+      };
+      st.accounts[id] = acc;
+    }
     setLocalStore(st);
   }
 
   S.auth.account = await fetchAccount(acc.id);
+  // Always go to Learner Picker step after sign-in!
   S.auth.learner = null;
-
-  // Auto-select first learner if exists
-  if (S.auth.account.learners.length > 0) {
-    await selectLearner(S.auth.account.learners[0].id);
-  } else {
-    setSavedSession(S.auth.account.id, null);
-    notifyState();
-  }
-  scheduleGithubPush(`auth: ${S.auth.account.email}`);
+  setSavedSession(S.auth.account.id, null);
+  notifyState();
+  scheduleGithubPush(`auth: google ${S.auth.account.email}`);
   return S.auth.account;
+}
+
+export async function linkGoogleToActiveAccount({ credential = '', googleEmail = '', name = '', picture = '' }) {
+  const acc = S.auth.account;
+  if (!acc) throw new Error('Vui lòng đăng nhập trước.');
+
+  let gEmail = googleEmail.trim().toLowerCase();
+  let gPic = picture;
+  let gName = name.trim();
+  if (credential) {
+    try {
+      const parts = credential.split('.');
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
+      gEmail = String(payload.email || '').trim().toLowerCase();
+      gPic = String(payload.picture || gPic);
+      gName = String(payload.name || gName);
+    } catch {
+      throw new Error('Không đọc được mã xác thực từ Google.');
+    }
+  }
+  if (!gEmail || !gEmail.includes('@')) throw new Error('Email Google không hợp lệ.');
+
+  if (useServerApi()) {
+    await apiReq(`/api/account/${acc.id}/link-google`, {
+      method: 'POST',
+      body: JSON.stringify({ credential, googleEmail: gEmail, name: gName, picture: gPic }),
+    });
+  } else {
+    const st = getLocalStore();
+    const target = st.accounts[acc.id];
+    if (!target) throw new Error('Không tìm thấy tài khoản.');
+    target.googleLinked = true;
+    target.googleEmail = gEmail;
+    if (gPic) target.picture = gPic;
+    if (gName && !target.name) target.name = gName;
+    setLocalStore(st);
+  }
+  S.auth.account = await fetchAccount(acc.id);
+  notifyState();
+  scheduleGithubPush(`auth: link-google ${acc.email}`);
+  return S.auth.account;
+}
+
+export function clearActiveLearner() {
+  if (!S.auth.account) return;
+  S.auth.learner = null;
+  setSavedSession(S.auth.account.id, null);
+  notifyState();
 }
 
 export async function fetchAccount(accountId) {
@@ -445,6 +662,11 @@ export async function signOutGoogle() {
 }
 
 export async function restoreSessionOnBoot() {
+  // Also restore locally saved Google OAuth Client ID on static hosts
+  if (!S.caps.googleClientId) {
+    const savedCid = LS.get('googleClientId', '');
+    if (savedCid) S.caps.googleClientId = savedCid;
+  }
   // If GitHub DB is configured, pull & merge latest cloud state first!
   if (isGithubDbReady()) {
     try {
@@ -457,12 +679,18 @@ export async function restoreSessionOnBoot() {
   if (!sess.accountId) return false;
   try {
     S.auth.account = await fetchAccount(sess.accountId);
-    const targetLr =
-      (S.auth.account.learners || []).find((x) => x.id === sess.learnerId) ||
-      (S.auth.account.learners || [])[0] ||
-      null;
-    if (targetLr) {
-      await selectLearner(targetLr.id);
+    // Only restore active learner if explicitly selected previously;
+    // otherwise stay on the Learner Picker screen!
+    if (sess.learnerId) {
+      const targetLr = (S.auth.account.learners || []).find((x) => x.id === sess.learnerId) || null;
+      if (targetLr) {
+        await selectLearner(targetLr.id);
+      } else {
+        S.auth.learner = null;
+        setSavedSession(S.auth.account.id, null);
+      }
+    } else {
+      S.auth.learner = null;
     }
     return true;
   } catch {

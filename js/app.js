@@ -15,14 +15,18 @@ import {
 } from './state.js';
 import {
   ROADMAP_TEMPLATES,
+  clearActiveLearner,
   pushActiveLearnerState,
   restoreSessionOnBoot,
   selectLearner,
+  signOutGoogle,
+  syncWithGithubNow,
 } from './accounts.js';
-import { getGithubDbConfig, isGithubDbReady, onGithubSyncStatus } from './github_db.js';
+import { getGithubDbConfig, isGithubDbReady, onGithubSyncStatus, parseDeviceSetupParam } from './github_db.js';
 import { initMiniPlayer, sfx, stopSpeaking } from './speech.js';
 import { $, $$, esc, hydrateIcons, initGlobalModals, toast } from './ui.js';
 
+import { renderAuthGate } from './views/auth_gate.js';
 import { renderDashboard, renderRoadmap } from './views/dashboard.js';
 import { renderPhrases } from './views/phrases.js';
 import { renderLesson } from './views/lesson.js';
@@ -92,9 +96,10 @@ function renderProfileDropdown() {
     return;
   }
   const learners = acc.learners || [];
+  const isGoogle = acc.googleLinked || String(acc.authMode || '').startsWith('google');
   menu.innerHTML = `
     <div style="padding:6px 8px;border-bottom:1px solid var(--border)">
-      <div style="font-size:12px;font-weight:700;color:var(--muted-fg)">Tài khoản Google</div>
+      <div style="font-size:12px;font-weight:700;color:var(--muted-fg)">${isGoogle ? 'Tài khoản Google' : 'Tài khoản học viên'}</div>
       <div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis">${esc(acc.email)}</div>
     </div>
     ${
@@ -115,7 +120,9 @@ function renderProfileDropdown() {
             .join('')
         : '<div class="mut" style="padding:8px;font-size:13px">Chưa có hồ sơ người học.</div>'
     }
-    <a class="btn sm pri" href="#tai-khoan" id="goManageAcc" style="margin-top:4px">⚙️ Quản lý người học / Thêm hồ sơ</a>
+    <button class="btn sm" id="goLearnerPickerBtn" style="margin-top:4px;width:100%">🔄 Đổi người học (màn hình chọn)</button>
+    <a class="btn sm pri" href="#tai-khoan" id="goManageAcc" style="width:100%">⚙️ Quản lý tài khoản & GitHub DB</a>
+    <button class="btn sm" id="quickSignOutBtn" style="width:100%;color:var(--primary)">🚪 Đăng xuất</button>
   `;
   menu.hidden = false;
 
@@ -128,7 +135,18 @@ function renderProfileDropdown() {
       route();
     };
   });
+  $('#goLearnerPickerBtn', menu).onclick = () => {
+    menu.hidden = true;
+    clearActiveLearner();
+    route();
+  };
   $('#goManageAcc', menu).onclick = () => { menu.hidden = true; };
+  $('#quickSignOutBtn', menu).onclick = async () => {
+    menu.hidden = true;
+    await signOutGoogle();
+    toast('Đã đăng xuất tài khoản.');
+    route();
+  };
 }
 
 function parseHash() {
@@ -149,6 +167,12 @@ function closeMobileSidebar() {
   $('#sidebarBackdrop').classList.remove('show');
 }
 
+function toggleTheme() {
+  S.settings.theme = S.settings.theme === 'dark' ? 'light' : 'dark';
+  applyTheme();
+  save();
+}
+
 function route() {
   if (!S.lessons.length) return;
   stopSpeaking();
@@ -156,6 +180,36 @@ function route() {
   closeMobileSidebar();
 
   const { path, params } = parseHash();
+  const gateEl = $('#authGate');
+
+  // Strict 2-step access gate:
+  // 1) Must sign in / register an account first
+  // 2) Must select / create a learner profile before entering the learning UI
+  if (!S.auth.account || !S.auth.learner) {
+    document.body.classList.add('gate-mode');
+    if (gateEl) {
+      gateEl.hidden = false;
+      renderAuthGate(gateEl, {
+        onComplete: () => {
+          if (!location.hash || path === 'login' || path === 'dang-nhap' || path === 'chon-nguoi-hoc') {
+            history.replaceState(null, '', '#home');
+          }
+          route();
+        },
+        onThemeToggle: toggleTheme,
+      });
+    }
+    window.scrollTo(0, 0);
+    return;
+  }
+
+  // Unlocked learning workspace
+  document.body.classList.remove('gate-mode');
+  if (gateEl) {
+    gateEl.hidden = true;
+    gateEl.innerHTML = '';
+  }
+
   const app = $('#app');
 
   let navKey = 'home';
@@ -245,11 +299,7 @@ function initChrome() {
   $('#closeSidebarBtn').onclick = closeMobileSidebar;
   $('#sidebarBackdrop').onclick = closeMobileSidebar;
 
-  $('#themeBtn').onclick = () => {
-    S.settings.theme = S.settings.theme === 'dark' ? 'light' : 'dark';
-    applyTheme();
-    save();
-  };
+  $('#themeBtn').onclick = toggleTheme;
 
   $('#speedBtn').onclick = () => {
     const cur = S.settings.rate || 0.85;
@@ -345,6 +395,22 @@ async function boot() {
     S.caps = caps || { localMp3: false, accountsApi: false, googleClientId: '' };
 
     applyCustom();
+
+    // Handle 1-click GitHub DB setup link (?ghsetup=...) BEFORE boot sync & auth gate
+    const bootHash = parseHash();
+    if (bootHash.params && bootHash.params.ghsetup) {
+      const imported = parseDeviceSetupParam(bootHash.params.ghsetup);
+      try { history.replaceState(null, '', '#login'); } catch { /* ignore */ }
+      if (imported) {
+        try {
+          await syncWithGithubNow('pull');
+          toast(`✅ Đã kết nối GitHub DB (${imported.owner}/${imported.repo})!`);
+        } catch (err) {
+          toast('⚠️ Đã lưu cấu hình GitHub DB nhưng chưa kéo được dữ liệu: ' + err.message);
+        }
+      }
+    }
+
     await restoreSessionOnBoot();
     if (isGithubDbReady()) {
       const c = getGithubDbConfig();
@@ -354,6 +420,9 @@ async function boot() {
     route();
     startSync(route);
   } catch (e) {
+    document.body.classList.remove('gate-mode');
+    const gateEl = $('#authGate');
+    if (gateEl) gateEl.hidden = true;
     $('#app').innerHTML = `
       <div class="card" style="max-width:560px;margin:40px auto;text-align:center">
         <h2>Không tải được dữ liệu bài học</h2>

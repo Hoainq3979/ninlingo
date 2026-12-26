@@ -9,8 +9,10 @@ import {
   AVATARS,
   COLORS,
   ROADMAP_TEMPLATES,
+  clearActiveLearner,
   createLearner,
   deleteLearner,
+  linkGoogleToActiveAccount,
   listAccounts,
   saveGoogleClientId,
   selectLearner,
@@ -256,16 +258,17 @@ export async function renderAccounts(app, params = {}) {
 
     const learners = acc.learners || [];
     const initials = (acc.name || acc.email || 'G').slice(0, 2).toUpperCase();
+    const isGoogleLinked = Boolean(acc.googleLinked || String(acc.authMode || '').startsWith('google'));
 
     app.innerHTML = `
       <div class="page-head">
         <div>
-          <h1>👤 Tài khoản Google & Hồ sơ Người học</h1>
-          <p class="mut">Một tài khoản Google có thể tạo nhiều hồ sơ người học khác nhau (ví dụ: Anh Hoài, người thân, con nhỏ…). Mỗi người học có <b>lộ trình học, mục tiêu ngày và tiến trình riêng biệt hoàn toàn</b>.</p>
+          <h1>👤 Tài khoản & Hồ sơ Người học</h1>
+          <p class="mut">Một tài khoản có thể liên kết Google và tạo nhiều hồ sơ người học khác nhau (ví dụ: Anh Hoài, người thân, con nhỏ…). Mỗi người học có <b>lộ trình học, mục tiêu ngày và tiến trình riêng biệt hoàn toàn</b>.</p>
         </div>
       </div>
 
-      <!-- Google Account Header -->
+      <!-- Account Header -->
       <section class="card" style="margin-bottom:20px">
         <div class="row-between" style="gap:14px">
           <div class="row" style="gap:14px">
@@ -277,14 +280,19 @@ export async function renderAccounts(app, params = {}) {
             <div>
               <div class="row" style="gap:8px">
                 <strong style="font-size:18px">${esc(acc.name)}</strong>
-                <span class="tag hsk1">${GOOGLE_G_SVG} Google Account</span>
+                ${
+                  isGoogleLinked
+                    ? `<span class="tag hsk1">${GOOGLE_G_SVG} Đã liên kết Google</span>`
+                    : `<button type="button" class="chip sm" id="accLinkGoogleBtn">${GOOGLE_G_SVG} Liên kết tài khoản Google</button>`
+                }
               </div>
-              <div class="mut" style="font-size:13.5px">${esc(acc.email)} · ${learners.length} hồ sơ người học · ${S.caps.accountsApi ? 'Lưu bền vững trong thư mục Drive' : 'Lưu cục bộ trình duyệt'}</div>
+              <div class="mut" style="font-size:13.5px">${esc(acc.email)}${acc.googleEmail && acc.googleEmail !== acc.email ? ` · Google: ${esc(acc.googleEmail)}` : ''} · ${learners.length} hồ sơ người học</div>
             </div>
           </div>
           <div class="row" style="gap:8px">
+            <button class="btn sm" id="backToPickerBtn">🔄 Màn hình chọn người học</button>
             <button class="btn sm pri" id="openCreateLr">+ Tạo người học mới</button>
-            <button class="btn sm" id="signOutBtn">Đăng xuất / Đổi Gmail</button>
+            <button class="btn sm" id="signOutBtn">🚪 Đăng xuất</button>
           </div>
         </div>
       </section>
@@ -367,6 +375,25 @@ export async function renderAccounts(app, params = {}) {
     bindGithubDbSection();
 
     $('#openCreateLr', app).onclick = () => { formMode = 'create'; editingLearner = null; draw(); };
+    $('#backToPickerBtn', app).onclick = () => {
+      clearActiveLearner();
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    };
+    const linkGBtn = $('#accLinkGoogleBtn', app);
+    if (linkGBtn) {
+      linkGBtn.onclick = async () => {
+        const gMail = prompt('Nhập địa chỉ Gmail muốn liên kết với tài khoản này:', acc.email || '');
+        if (!gMail) return;
+        try {
+          await linkGoogleToActiveAccount({ googleEmail: gMail });
+          sfx.win();
+          toast('✅ Đã liên kết tài khoản Google thành công!');
+          draw();
+        } catch (err) {
+          toast('Lỗi: ' + err.message);
+        }
+      };
+    }
     const tile = $('#addLrTile', app);
     if (tile) tile.onclick = () => { formMode = 'create'; editingLearner = null; draw(); };
     const firstBtn = $('#createFirstLr', app);
@@ -374,10 +401,9 @@ export async function renderAccounts(app, params = {}) {
 
     $('#signOutBtn', app).onclick = async () => {
       await signOutGoogle();
-      savedAccounts = await listAccounts().catch(() => []);
-      formMode = null;
-      toast('Đã đăng xuất tài khoản Google');
-      draw();
+      toast('Đã đăng xuất tài khoản.');
+      location.hash = '#login';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
     };
 
     $$('[data-pick-lr]', app).forEach((b) => {
