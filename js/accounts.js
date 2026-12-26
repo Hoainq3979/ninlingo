@@ -5,7 +5,14 @@
    - Uses run_app.py REST API when available, with full localStorage fallback!
    ========================================================================== */
 import { LS, S, applyLearnerState, exportCurrentState, getDefaultLearnerState, notifyState } from './state.js';
-import { isGithubDbReady, mergeStores, pullGithubStore, pushGithubStore } from './github_db.js';
+import {
+  isGithubDbReady,
+  mergeStores,
+  normalizeEmail,
+  normalizeStore,
+  pullGithubStore,
+  pushGithubStore,
+} from './github_db.js';
 
 export const AVATARS = ['🐼', '🦊', '🐯', '🐉', '🐰', '🦁', '🦉', '🐸', '🎓', '🌸', '🚀', '⭐'];
 export const COLORS = ['#c83c3c', '#d97706', '#16a34a', '#2563eb', '#7c3aed', '#db2777', '#0891b2'];
@@ -94,12 +101,12 @@ export function getRoadmapForLearner(learner) {
   };
 }
 
-/* ---------- Local Fallback Store (when run_app.py API isn't available) ---------- */
+/* ---------- Local Fallback Store (always canonical email-keyed) ---------- */
 function getLocalStore() {
-  return LS.get('accountsStore', { accounts: {}, states: {} });
+  return normalizeStore(LS.get('accountsStore', { accounts: {}, states: {} }));
 }
 function setLocalStore(st) {
-  LS.set('accountsStore', st);
+  LS.set('accountsStore', normalizeStore(st));
 }
 
 async function apiReq(url, opts = {}) {
@@ -121,9 +128,24 @@ function scheduleGithubPush(commitMsg = 'sync: NinLingo progress') {
   if (!isGithubDbReady()) return;
   clearTimeout(ghPushTimer);
   ghPushTimer = setTimeout(async () => {
-    const store = await readFullStore();
-    await pushGithubStore(store, commitMsg);
+    try {
+      await syncPushImmediate(commitMsg);
+    } catch { /* status already emitted */ }
   }, 900);
+}
+
+export async function syncPushImmediate(commitMsg = 'sync: NinLingo data') {
+  if (!isGithubDbReady()) return { pushed: false, reason: 'not_connected' };
+  clearTimeout(ghPushTimer);
+  const localStore = await readFullStore();
+  let remoteStore = { accounts: {}, states: {} };
+  try {
+    remoteStore = (await pullGithubStore()) || { accounts: {}, states: {} };
+  } catch { /* push local if remote pull failed */ }
+  const merged = mergeStores(remoteStore, localStore);
+  await writeFullStoreLocally(merged);
+  const ok = await pushGithubStore(merged, commitMsg);
+  return { pushed: ok };
 }
 
 async function readFullStore() {
@@ -132,47 +154,32 @@ async function readFullStore() {
     const accounts = {};
     const states = {};
     for (const a of accs) {
-      const full = await apiReq(`/api/account/${a.id}`);
-      accounts[a.id] = {
+      const full = await apiReq(`/api/account/${encodeURIComponent(a.id)}`);
+      const email = normalizeEmail(full.email || a.id);
+      accounts[email] = {
         ...full,
-        learners: (full.learners || []).map(({ stats, ...rest }) => rest),
+        id: email,
+        email,
+        learners: (full.learners || []).map(({ stats, ...rest }) => ({ ...rest, ownerEmail: email })),
       };
       for (const lr of full.learners || []) {
-        const st = await apiReq(`/api/learner/${a.id}/${lr.id}/state`);
-        states[`${a.id}:${lr.id}`] = st.state || {};
+        const st = await apiReq(`/api/learner/${encodeURIComponent(a.id)}/${encodeURIComponent(lr.id)}/state`);
+        states[`${email}:${lr.id}`] = st.state || {};
       }
     }
-    return { accounts, states };
+    return normalizeStore({ accounts, states });
   }
   return getLocalStore();
 }
 
 async function writeFullStoreLocally(store) {
-  setLocalStore(store);
+  const norm = normalizeStore(store);
+  setLocalStore(norm);
   if (useServerApi()) {
-    // Also mirror merged accounts/states into local run_app.py when running on PC
-    for (const acc of Object.values(store.accounts || {})) {
-      await apiReq('/api/auth/google', {
-        method: 'POST',
-        body: JSON.stringify({ email: acc.email, name: acc.name, picture: acc.picture || '' }),
-      }).catch(() => {});
-      const cur = await apiReq(`/api/account/${acc.id}`).catch(() => ({ learners: [] }));
-      const curIds = new Set((cur.learners || []).map((x) => x.id));
-      for (const lr of acc.learners || []) {
-        const st = (store.states || {})[`${acc.id}:${lr.id}`];
-        if (!curIds.has(lr.id)) {
-          await apiReq(`/api/account/${acc.id}/learners`, {
-            method: 'POST',
-            body: JSON.stringify({ ...lr, initialState: st || {} }),
-          }).catch(() => {});
-        } else if (st) {
-          await apiReq(`/api/learner/${acc.id}/${lr.id}/state`, {
-            method: 'PUT',
-            body: JSON.stringify({ state: st }),
-          }).catch(() => {});
-        }
-      }
-    }
+    await apiReq('/api/store/sync', {
+      method: 'PUT',
+      body: JSON.stringify({ store: norm }),
+    }).catch(() => {});
   }
 }
 
@@ -183,21 +190,27 @@ export async function syncWithGithubNow(direction = 'both') {
   const merged = direction === 'pull' ? mergeStores(localStore, remoteStore) : mergeStores(remoteStore, localStore);
   await writeFullStoreLocally(merged);
 
-  // Refresh active account & learner state in memory
-  if (S.auth.account && merged.accounts[S.auth.account.id]) {
-    S.auth.account = await fetchAccount(S.auth.account.id);
-    if (S.auth.learner) {
-      const updatedLr = (S.auth.account.learners || []).find((x) => x.id === S.auth.learner.id);
-      if (updatedLr) {
-        S.auth.learner = updatedLr;
-        const st = merged.states[`${S.auth.account.id}:${updatedLr.id}`];
-        if (st) applyLearnerState(st, updatedLr);
+  // Refresh active account & learner state in memory (using canonical email key)
+  if (S.auth.account) {
+    const email = normalizeEmail(S.auth.account.email || S.auth.account.id);
+    if (merged.accounts[email]) {
+      S.auth.account = await fetchAccount(email);
+      if (S.auth.learner) {
+        const updatedLr = (S.auth.account.learners || []).find((x) => x.id === S.auth.learner.id);
+        if (updatedLr) {
+          S.auth.learner = updatedLr;
+          const st = merged.states[`${email}:${updatedLr.id}`];
+          if (st) applyLearnerState(st, updatedLr);
+        } else {
+          S.auth.learner = null;
+          setSavedSession(email, null);
+        }
       }
     }
   }
 
   if (direction !== 'pull') {
-    const who = S.auth.learner?.name || S.auth.account?.name || 'user';
+    const who = S.auth.learner?.name || S.auth.account?.email || 'user';
     await pushGithubStore(merged, `sync: ${who}`);
   }
   notifyState();
@@ -242,23 +255,19 @@ function makeSalt() {
 }
 
 function findAccountByEmail(accountsMap, email) {
-  const clean = String(email || '').trim().toLowerCase();
+  const clean = normalizeEmail(email);
   if (!clean) return null;
+  if (accountsMap && accountsMap[clean]) return accountsMap[clean];
   return (
     Object.values(accountsMap || {}).find(
       (a) =>
-        String(a.email || '').trim().toLowerCase() === clean ||
-        String(a.googleEmail || '').trim().toLowerCase() === clean
+        normalizeEmail(a.email) === clean ||
+        normalizeEmail(a.googleEmail) === clean
     ) || null
   );
 }
 
-function makeClientAccountId(email) {
-  const clean = email.trim().toLowerCase();
-  return 'u_' + btoa(unescape(encodeURIComponent(clean))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 14);
-}
-
-/* ---------- Auth & Account Operations ---------- */
+/* ---------- Auth & Account Operations (Email IS the canonical Account ID) ---------- */
 export async function listAccounts() {
   if (useServerApi()) {
     const res = await apiReq('/api/accounts');
@@ -266,9 +275,8 @@ export async function listAccounts() {
   }
   const st = getLocalStore();
   return Object.values(st.accounts).map((a) => ({
-    id: a.id,
+    id: a.email,
     email: a.email,
-    name: a.name,
     picture: a.picture || '',
     authMode: a.authMode || 'google_local',
     googleLinked: Boolean(a.googleLinked || String(a.authMode || '').startsWith('google')),
@@ -277,11 +285,14 @@ export async function listAccounts() {
   }));
 }
 
-export async function registerWithEmail({ email = '', password = '', name = '' }) {
-  const cleanEmail = email.trim().toLowerCase();
-  const cleanName = name.trim() || cleanEmail.split('@')[0];
+export async function registerWithEmail({ email = '', password = '' }) {
+  const cleanEmail = normalizeEmail(email);
   if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Vui lòng nhập địa chỉ email hợp lệ.');
   if (!password || password.length < 6) throw new Error('Mật khẩu cần tối thiểu 6 ký tự.');
+
+  if (isGithubDbReady()) {
+    await syncWithGithubNow('pull').catch(() => {});
+  }
 
   const salt = makeSalt();
   const passwordHash = await hashPassword(password, salt);
@@ -290,7 +301,7 @@ export async function registerWithEmail({ email = '', password = '', name = '' }
   if (useServerApi()) {
     const res = await apiReq('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email: cleanEmail, name: cleanName, passwordSalt: salt, passwordHash }),
+      body: JSON.stringify({ email: cleanEmail, passwordSalt: salt, passwordHash }),
     });
     acc = res.account;
   } else {
@@ -300,17 +311,13 @@ export async function registerWithEmail({ email = '', password = '', name = '' }
       if (existing.passwordHash) {
         throw new Error('Email này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập.');
       }
-      // Upgrade an existing Google-only account to also support password sign-in
       existing.passwordSalt = salt;
       existing.passwordHash = passwordHash;
-      existing.name = cleanName || existing.name;
       acc = existing;
     } else {
-      const id = makeClientAccountId(cleanEmail);
       acc = {
-        id,
+        id: cleanEmail,
         email: cleanEmail,
-        name: cleanName,
         picture: '',
         authMode: 'email_password',
         googleLinked: false,
@@ -320,22 +327,21 @@ export async function registerWithEmail({ email = '', password = '', name = '' }
         lastLoginAt: Date.now(),
         learners: [],
       };
-      st.accounts[id] = acc;
+      st.accounts[cleanEmail] = acc;
     }
     setLocalStore(st);
   }
 
-  S.auth.account = await fetchAccount(acc.id);
-  // Always require selecting/creating a learner profile after registration
+  S.auth.account = await fetchAccount(acc.email || acc.id);
   S.auth.learner = null;
-  setSavedSession(S.auth.account.id, null);
+  setSavedSession(S.auth.account.email, null);
   notifyState();
-  scheduleGithubPush(`auth: register ${S.auth.account.email}`);
+  await syncPushImmediate(`auth: register ${S.auth.account.email}`).catch(() => {});
   return S.auth.account;
 }
 
 export async function signInWithEmail({ email = '', password = '' }) {
-  const cleanEmail = email.trim().toLowerCase();
+  const cleanEmail = normalizeEmail(email);
   if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Vui lòng nhập địa chỉ email hợp lệ.');
   if (!password) throw new Error('Vui lòng nhập mật khẩu.');
 
@@ -355,7 +361,7 @@ export async function signInWithEmail({ email = '', password = '' }) {
     const found = findAccountByEmail(st.accounts, cleanEmail);
     if (!found) throw new Error('Không tìm thấy tài khoản với email này. Hãy đăng ký tài khoản mới hoặc đăng nhập bằng Google.');
     if (!found.passwordHash) {
-      throw new Error('Tài khoản này đang liên kết Google (chưa đặt mật khẩu). Hãy bấm "Tiếp tục với Google" hoặc đặt mật khẩu ở tab Đăng ký.');
+      throw new Error('Email này đang liên kết Google (chưa đặt mật khẩu). Hãy bấm "Đăng nhập bằng tài khoản Google" hoặc đặt mật khẩu ở tab Đăng ký.');
     }
     const candidate = await hashPassword(password, found.passwordSalt || '');
     if (candidate !== found.passwordHash) {
@@ -366,15 +372,14 @@ export async function signInWithEmail({ email = '', password = '' }) {
     acc = found;
   }
 
-  S.auth.account = await fetchAccount(acc.id);
-  // Always show Learner Picker after sign-in so user explicitly picks who is learning
+  S.auth.account = await fetchAccount(acc.email || acc.id);
   S.auth.learner = null;
-  setSavedSession(S.auth.account.id, null);
+  setSavedSession(S.auth.account.email, null);
   notifyState();
   return S.auth.account;
 }
 
-export async function signInWithGoogle({ credential = '', email = '', name = '', picture = '' }) {
+export async function signInWithGoogle({ credential = '', email = '', picture = '' }) {
   if (isGithubDbReady()) {
     await syncWithGithubNow('pull').catch(() => {});
   }
@@ -383,23 +388,20 @@ export async function signInWithGoogle({ credential = '', email = '', name = '',
   if (useServerApi()) {
     const res = await apiReq('/api/auth/google', {
       method: 'POST',
-      body: JSON.stringify({ credential, email, name, picture }),
+      body: JSON.stringify({ credential, email, picture }),
     });
     acc = res.account;
   } else {
-    let cleanEmail = email.trim().toLowerCase();
-    let cleanName = name.trim();
+    let cleanEmail = normalizeEmail(email);
     let cleanPic = picture;
     let authMode = 'google_local';
 
-    // Decode GIS JWT payload on static GitHub Pages when credential is present
     if (credential) {
       try {
         const parts = credential.split('.');
         const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
         const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
-        cleanEmail = String(payload.email || '').trim().toLowerCase();
-        cleanName = String(payload.name || cleanEmail.split('@')[0]).trim();
+        cleanEmail = normalizeEmail(payload.email || '');
         cleanPic = String(payload.picture || '');
         authMode = 'google_oauth';
       } catch {
@@ -411,7 +413,6 @@ export async function signInWithGoogle({ credential = '', email = '', name = '',
     const st = getLocalStore();
     const existing = findAccountByEmail(st.accounts, cleanEmail);
     if (existing) {
-      existing.name = cleanName || existing.name;
       if (cleanPic) existing.picture = cleanPic;
       existing.googleLinked = true;
       existing.googleEmail = cleanEmail;
@@ -419,11 +420,9 @@ export async function signInWithGoogle({ credential = '', email = '', name = '',
       existing.lastLoginAt = Date.now();
       acc = existing;
     } else {
-      const id = 'g_' + btoa(unescape(encodeURIComponent(cleanEmail))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 14);
       acc = {
-        id,
+        id: cleanEmail,
         email: cleanEmail,
-        name: cleanName || cleanEmail.split('@')[0],
         picture: cleanPic,
         authMode,
         googleLinked: true,
@@ -432,82 +431,84 @@ export async function signInWithGoogle({ credential = '', email = '', name = '',
         lastLoginAt: Date.now(),
         learners: [],
       };
-      st.accounts[id] = acc;
+      st.accounts[cleanEmail] = acc;
     }
     setLocalStore(st);
   }
 
-  S.auth.account = await fetchAccount(acc.id);
-  // Always go to Learner Picker step after sign-in!
+  S.auth.account = await fetchAccount(acc.email || acc.id);
   S.auth.learner = null;
-  setSavedSession(S.auth.account.id, null);
+  setSavedSession(S.auth.account.email, null);
   notifyState();
-  scheduleGithubPush(`auth: google ${S.auth.account.email}`);
+  await syncPushImmediate(`auth: google ${S.auth.account.email}`).catch(() => {});
   return S.auth.account;
 }
 
-export async function linkGoogleToActiveAccount({ credential = '', googleEmail = '', name = '', picture = '' }) {
+export async function linkGoogleToActiveAccount({ credential = '', googleEmail = '', picture = '' }) {
   const acc = S.auth.account;
   if (!acc) throw new Error('Vui lòng đăng nhập trước.');
 
-  let gEmail = googleEmail.trim().toLowerCase();
+  let gEmail = normalizeEmail(googleEmail);
   let gPic = picture;
-  let gName = name.trim();
   if (credential) {
     try {
       const parts = credential.split('.');
       const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
       const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
-      gEmail = String(payload.email || '').trim().toLowerCase();
+      gEmail = normalizeEmail(payload.email || '');
       gPic = String(payload.picture || gPic);
-      gName = String(payload.name || gName);
     } catch {
       throw new Error('Không đọc được mã xác thực từ Google.');
     }
   }
   if (!gEmail || !gEmail.includes('@')) throw new Error('Email Google không hợp lệ.');
 
+  const key = normalizeEmail(acc.email || acc.id);
   if (useServerApi()) {
-    await apiReq(`/api/account/${acc.id}/link-google`, {
+    await apiReq(`/api/account/${encodeURIComponent(key)}/link-google`, {
       method: 'POST',
-      body: JSON.stringify({ credential, googleEmail: gEmail, name: gName, picture: gPic }),
+      body: JSON.stringify({ credential, googleEmail: gEmail, picture: gPic }),
     });
   } else {
     const st = getLocalStore();
-    const target = st.accounts[acc.id];
+    const target = st.accounts[key];
     if (!target) throw new Error('Không tìm thấy tài khoản.');
     target.googleLinked = true;
     target.googleEmail = gEmail;
     if (gPic) target.picture = gPic;
-    if (gName && !target.name) target.name = gName;
     setLocalStore(st);
   }
-  S.auth.account = await fetchAccount(acc.id);
+  S.auth.account = await fetchAccount(key);
   notifyState();
-  scheduleGithubPush(`auth: link-google ${acc.email}`);
+  await syncPushImmediate(`auth: link-google ${key}`).catch(() => {});
   return S.auth.account;
 }
 
 export function clearActiveLearner() {
   if (!S.auth.account) return;
   S.auth.learner = null;
-  setSavedSession(S.auth.account.id, null);
+  setSavedSession(normalizeEmail(S.auth.account.email || S.auth.account.id), null);
   notifyState();
 }
 
-export async function fetchAccount(accountId) {
+export async function fetchAccount(accountIdOrEmail) {
+  const cleanKey = normalizeEmail(accountIdOrEmail);
   if (useServerApi()) {
-    return await apiReq(`/api/account/${accountId}`);
+    return await apiReq(`/api/account/${encodeURIComponent(cleanKey)}`);
   }
   const st = getLocalStore();
-  const acc = st.accounts[accountId];
+  const acc = st.accounts[cleanKey] || findAccountByEmail(st.accounts, cleanKey);
   if (!acc) throw new Error('Không tìm thấy tài khoản');
+  const email = acc.email;
   return {
     ...acc,
+    id: email,
+    email,
     learners: (acc.learners || []).map((lr) => {
-      const lst = st.states[`${accountId}:${lr.id}`] || {};
+      const lst = st.states[`${email}:${lr.id}`] || {};
       return {
         ...lr,
+        ownerEmail: email,
         stats: {
           doneLessons: Object.keys((lst.prog || {}).done || {}).length,
           srsCount: Object.keys(lst.srs || {}).length,
@@ -522,6 +523,7 @@ export async function fetchAccount(accountId) {
 export async function createLearner(payload, inheritCurrentGuest = false, autoSelect = true) {
   const acc = S.auth.account;
   if (!acc) throw new Error('Vui lòng đăng nhập tài khoản trước');
+  const email = normalizeEmail(acc.email || acc.id);
 
   const initialState = inheritCurrentGuest ? exportCurrentState() : getDefaultLearnerState(payload.dailyGoal || 100);
   initialState.settings = {
@@ -531,9 +533,9 @@ export async function createLearner(payload, inheritCurrentGuest = false, autoSe
 
   let created;
   if (useServerApi()) {
-    const res = await apiReq(`/api/account/${acc.id}/learners`, {
+    const res = await apiReq(`/api/account/${encodeURIComponent(email)}/learners`, {
       method: 'POST',
-      body: JSON.stringify({ ...payload, initialState }),
+      body: JSON.stringify({ ...payload, ownerEmail: email, initialState }),
     });
     created = res.learner;
   } else {
@@ -541,6 +543,7 @@ export async function createLearner(payload, inheritCurrentGuest = false, autoSe
     const lrId = 'lr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     created = {
       id: lrId,
+      ownerEmail: email,
       name: payload.name.trim(),
       avatar: payload.avatar || '🐼',
       color: payload.color || '#c83c3c',
@@ -551,37 +554,40 @@ export async function createLearner(payload, inheritCurrentGuest = false, autoSe
       dailyPhrases: Number(payload.dailyPhrases || 10),
       note: (payload.note || '').trim(),
       createdAt: Date.now(),
+      updatedAt: Date.now(),
     };
-    st.accounts[acc.id].learners.push(created);
-    st.states[`${acc.id}:${lrId}`] = initialState;
+    st.accounts[email].learners.push(created);
+    st.states[`${email}:${lrId}`] = initialState;
     setLocalStore(st);
   }
 
-  S.auth.account = await fetchAccount(acc.id);
+  S.auth.account = await fetchAccount(email);
   if (autoSelect) {
     await selectLearner(created.id);
   } else {
     notifyState();
   }
-  scheduleGithubPush(`learner: add ${created.name}`);
-  return created;
+  const syncRes = await syncPushImmediate(`learner: add ${created.name} (${email})`).catch(() => ({ pushed: false }));
+  return { learner: created, synced: Boolean(syncRes && syncRes.pushed) };
 }
 
 export async function updateLearner(learnerId, patch) {
   const acc = S.auth.account;
   if (!acc) return;
+  const email = normalizeEmail(acc.email || acc.id);
+  const fullPatch = { ...patch, updatedAt: Date.now() };
   if (useServerApi()) {
-    await apiReq(`/api/account/${acc.id}/learners/${learnerId}`, {
+    await apiReq(`/api/account/${encodeURIComponent(email)}/learners/${encodeURIComponent(learnerId)}`, {
       method: 'PUT',
-      body: JSON.stringify(patch),
+      body: JSON.stringify(fullPatch),
     });
   } else {
     const st = getLocalStore();
-    const target = (st.accounts[acc.id]?.learners || []).find((x) => x.id === learnerId);
-    if (target) Object.assign(target, patch);
+    const target = (st.accounts[email]?.learners || []).find((x) => x.id === learnerId);
+    if (target) Object.assign(target, fullPatch);
     setLocalStore(st);
   }
-  S.auth.account = await fetchAccount(acc.id);
+  S.auth.account = await fetchAccount(email);
   if (S.auth.learner && S.auth.learner.id === learnerId) {
     S.auth.learner = S.auth.account.learners.find((x) => x.id === learnerId) || S.auth.learner;
     if (patch.dailyGoal) {
@@ -589,53 +595,55 @@ export async function updateLearner(learnerId, patch) {
       await pushActiveLearnerState();
     }
   }
-  scheduleGithubPush(`learner: update ${patch.name || learnerId}`);
+  await syncPushImmediate(`learner: update ${patch.name || learnerId} (${email})`).catch(() => {});
   notifyState();
 }
 
 export async function deleteLearner(learnerId) {
   const acc = S.auth.account;
   if (!acc) return;
+  const email = normalizeEmail(acc.email || acc.id);
   if (useServerApi()) {
-    await apiReq(`/api/account/${acc.id}/learners/${learnerId}`, { method: 'DELETE' });
+    await apiReq(`/api/account/${encodeURIComponent(email)}/learners/${encodeURIComponent(learnerId)}`, { method: 'DELETE' });
   } else {
     const st = getLocalStore();
-    st.accounts[acc.id].learners = (st.accounts[acc.id].learners || []).filter((x) => x.id !== learnerId);
-    delete st.states[`${acc.id}:${learnerId}`];
+    const targetAcc = st.accounts[email];
+    if (targetAcc) {
+      targetAcc.learners = (targetAcc.learners || []).filter((x) => x.id !== learnerId);
+      targetAcc.deletedLearners = { ...(targetAcc.deletedLearners || {}), [learnerId]: Date.now() };
+    }
+    delete st.states[`${email}:${learnerId}`];
     setLocalStore(st);
   }
-  S.auth.account = await fetchAccount(acc.id);
+  S.auth.account = await fetchAccount(email);
   if (S.auth.learner?.id === learnerId) {
-    if (S.auth.account.learners.length > 0) {
-      await selectLearner(S.auth.account.learners[0].id);
-    } else {
-      S.auth.learner = null;
-      applyLearnerState(getDefaultLearnerState());
-      setSavedSession(acc.id, null);
-    }
+    S.auth.learner = null;
+    applyLearnerState(getDefaultLearnerState());
+    setSavedSession(email, null);
   }
-  scheduleGithubPush(`learner: delete ${learnerId}`);
+  await syncPushImmediate(`learner: delete ${learnerId} (${email})`).catch(() => {});
   notifyState();
 }
 
 export async function selectLearner(learnerId) {
   const acc = S.auth.account;
   if (!acc) return;
+  const email = normalizeEmail(acc.email || acc.id);
   const lr = (acc.learners || []).find((x) => x.id === learnerId);
   if (!lr) return;
 
   let loadedState = null;
   if (useServerApi()) {
-    const res = await apiReq(`/api/learner/${acc.id}/${lr.id}/state`);
+    const res = await apiReq(`/api/learner/${encodeURIComponent(email)}/${encodeURIComponent(lr.id)}/state`);
     loadedState = res.state || {};
   } else {
     const st = getLocalStore();
-    loadedState = st.states[`${acc.id}:${lr.id}`] || {};
+    loadedState = st.states[`${email}:${lr.id}`] || {};
   }
 
   S.auth.learner = lr;
   applyLearnerState(loadedState, lr);
-  setSavedSession(acc.id, lr.id);
+  setSavedSession(email, lr.id);
   notifyState();
 }
 
@@ -643,25 +651,25 @@ export async function pushActiveLearnerState() {
   const acc = S.auth.account;
   const lr = S.auth.learner;
   if (!acc || !lr) return;
+  const email = normalizeEmail(acc.email || acc.id);
   const stateObj = exportCurrentState();
   if (useServerApi()) {
-    await apiReq(`/api/learner/${acc.id}/${lr.id}/state`, {
+    await apiReq(`/api/learner/${encodeURIComponent(email)}/${encodeURIComponent(lr.id)}/state`, {
       method: 'PUT',
       body: JSON.stringify({ state: stateObj }),
     }).catch((e) => console.warn('pushActiveLearnerState', e));
   } else {
     const st = getLocalStore();
-    st.states[`${acc.id}:${lr.id}`] = stateObj;
+    st.states[`${email}:${lr.id}`] = stateObj;
     setLocalStore(st);
   }
-  scheduleGithubPush(`progress: ${lr.name}`);
+  scheduleGithubPush(`progress: ${lr.name} (${email})`);
 }
 
 export async function signOutGoogle() {
   S.auth.account = null;
   S.auth.learner = null;
   setSavedSession(null, null);
-  // Restore guest local state
   const guest = {
     prog: LS.get('prog', {}),
     srs: LS.get('srs', {}),
@@ -674,12 +682,22 @@ export async function signOutGoogle() {
 }
 
 export async function restoreSessionOnBoot() {
-  // Also restore locally saved Google OAuth Client ID on static hosts
   if (!S.caps.googleClientId) {
     const savedCid = LS.get('googleClientId', '');
     if (savedCid) S.caps.googleClientId = savedCid;
   }
-  // If GitHub DB is configured, pull & merge latest cloud state first!
+
+  // Migrate local store to email-keyed format immediately
+  const rawBefore = LS.get('accountsStore', null);
+  let legacyEmailMap = {};
+  if (rawBefore && rawBefore.accounts) {
+    for (const [k, a] of Object.entries(rawBefore.accounts)) {
+      if (a && a.email) legacyEmailMap[k] = normalizeEmail(a.email);
+    }
+    setLocalStore(rawBefore);
+  }
+
+  // Pull & merge latest cloud state from GitHub DB first!
   if (isGithubDbReady()) {
     try {
       await syncWithGithubNow('pull');
@@ -689,20 +707,20 @@ export async function restoreSessionOnBoot() {
   }
   const sess = getSavedSession();
   if (!sess.accountId) return false;
+  const canonicalAccId = legacyEmailMap[sess.accountId] || normalizeEmail(sess.accountId);
   try {
-    S.auth.account = await fetchAccount(sess.accountId);
-    // Only restore active learner if explicitly selected previously;
-    // otherwise stay on the Learner Picker screen!
+    S.auth.account = await fetchAccount(canonicalAccId);
     if (sess.learnerId) {
       const targetLr = (S.auth.account.learners || []).find((x) => x.id === sess.learnerId) || null;
       if (targetLr) {
         await selectLearner(targetLr.id);
       } else {
         S.auth.learner = null;
-        setSavedSession(S.auth.account.id, null);
+        setSavedSession(S.auth.account.email, null);
       }
     } else {
       S.auth.learner = null;
+      setSavedSession(S.auth.account.email, null);
     }
     return true;
   } catch {

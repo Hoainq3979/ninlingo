@@ -257,14 +257,14 @@ export async function renderAccounts(app, params = {}) {
     }
 
     const learners = acc.learners || [];
-    const initials = (acc.name || acc.email || 'G').slice(0, 2).toUpperCase();
+    const initials = (acc.email || 'U').slice(0, 1).toUpperCase();
     const isGoogleLinked = Boolean(acc.googleLinked || String(acc.authMode || '').startsWith('google'));
 
     app.innerHTML = `
       <div class="page-head">
         <div>
           <h1>👤 Tài khoản & Hồ sơ Người học</h1>
-          <p class="mut">Một tài khoản có thể liên kết Google và tạo nhiều hồ sơ người học khác nhau (ví dụ: Anh Hoài, người thân, con nhỏ…). Mỗi người học có <b>lộ trình học, mục tiêu ngày và tiến trình riêng biệt hoàn toàn</b>.</p>
+          <p class="mut">Tài khoản là địa chỉ email; tất cả hồ sơ người học đều gắn liền với email này và đồng bộ qua GitHub Database.</p>
         </div>
       </div>
 
@@ -278,15 +278,15 @@ export async function renderAccounts(app, params = {}) {
                 : `<div style="width:52px;height:52px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-weight:800;font-size:20px">${esc(initials)}</div>`
             }
             <div>
-              <div class="row" style="gap:8px">
-                <strong style="font-size:18px">${esc(acc.name)}</strong>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <strong style="font-size:17px;word-break:break-all">${esc(acc.email)}</strong>
                 ${
                   isGoogleLinked
                     ? `<span class="tag hsk1">${GOOGLE_G_SVG} Đã liên kết Google</span>`
                     : `<button type="button" class="chip sm" id="accLinkGoogleBtn">${GOOGLE_G_SVG} Liên kết tài khoản Google</button>`
                 }
               </div>
-              <div class="mut" style="font-size:13.5px">${esc(acc.email)}${acc.googleEmail && acc.googleEmail !== acc.email ? ` · Google: ${esc(acc.googleEmail)}` : ''} · ${learners.length} hồ sơ người học</div>
+              <div class="mut" style="font-size:13.5px">${learners.length} hồ sơ người học gắn với email này${acc.googleEmail && acc.googleEmail !== acc.email ? ` · Google: ${esc(acc.googleEmail)}` : ''}</div>
             </div>
           </div>
           <div class="row" style="gap:8px">
@@ -589,9 +589,9 @@ export async function renderAccounts(app, params = {}) {
           toast(`Đã cập nhật lộ trình cho ${payload.name}`);
         } else {
           const inherit = Boolean(isFirstLearner && $('#lrInherit', app)?.checked);
-          await createLearner(payload, inherit);
+          const res = await createLearner(payload, inherit);
           sfx.win();
-          toast(`🎉 Đã tạo người học "${payload.name}"!`);
+          toast(res.synced ? `☁️ Đã lưu "${payload.name}" lên GitHub DB!` : `🎉 Đã tạo người học "${payload.name}"!`);
         }
         formMode = null;
         editingLearner = null;

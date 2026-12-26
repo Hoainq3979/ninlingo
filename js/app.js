@@ -76,7 +76,7 @@ function updateHud() {
       btnEl.style.borderColor = lr.color || 'var(--primary)';
     } else if (acc) {
       avEl.textContent = '👤';
-      nmEl.textContent = acc.name;
+      nmEl.textContent = acc.email;
       btnEl.style.borderColor = 'var(--primary)';
     } else {
       avEl.textContent = '🔐';
@@ -396,20 +396,34 @@ async function boot() {
 
     applyCustom();
 
-    // Handle 1-click GitHub DB setup link (?ghsetup=...) BEFORE boot sync & auth gate
+    // Handle 1-click GitHub DB setup link (?ghsetup=...) from EITHER query or hash BEFORE boot sync
     const bootHash = parseHash();
-    if (bootHash.params && bootHash.params.ghsetup) {
-      const imported = parseDeviceSetupParam(bootHash.params.ghsetup);
-      try { history.replaceState(null, '', '#login'); } catch { /* ignore */ }
+    const searchSetup = new URLSearchParams(location.search).get('ghsetup') || '';
+    const ghSetupCode = (bootHash.params && bootHash.params.ghsetup) || searchSetup;
+    if (ghSetupCode) {
+      const imported = parseDeviceSetupParam(ghSetupCode);
+      try { history.replaceState(null, '', location.pathname + '#login'); } catch { /* ignore */ }
       if (imported) {
         try {
           await syncWithGithubNow('pull');
-          toast(`✅ Đã kết nối GitHub DB (${imported.owner}/${imported.repo})!`);
+          toast(`✅ Đã kết nối GitHub DB (${imported.owner}/${imported.repo}) & đồng bộ danh sách người học!`);
         } catch (err) {
           toast('⚠️ Đã lưu cấu hình GitHub DB nhưng chưa kéo được dữ liệu: ' + err.message);
         }
       }
     }
+
+    // Auto-pull latest learners/progress when returning to this tab on phone/PC
+    let lastFocusPull = Date.now();
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState !== 'visible' || !isGithubDbReady()) return;
+      if (Date.now() - lastFocusPull < 10000) return;
+      lastFocusPull = Date.now();
+      try {
+        await syncWithGithubNow('pull');
+        if (!S.auth.learner) route();
+      } catch { /* silent */ }
+    });
 
     await restoreSessionOnBoot();
     if (isGithubDbReady()) {

@@ -23,6 +23,7 @@ import {
   updateLearner,
 } from '../accounts.js';
 import {
+  buildDeviceSetupLink,
   getGithubDbConfig,
   isGithubDbReady,
   saveGithubDbConfig,
@@ -109,8 +110,9 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
                  </button>`
               : `${
                   ghReady
-                    ? `<button type="button" class="btn sm" id="pickerSyncBtn" title="Đồng bộ dữ liệu từ GitHub DB">🔄 Đồng bộ</button>`
-                    : ''
+                    ? `<button type="button" class="btn sm" id="pickerSyncBtn" title="Đồng bộ danh sách người học từ GitHub DB">🔄 Đồng bộ</button>
+                       <button type="button" class="btn sm" id="pickerMobLinkBtn" title="Sao chép link 1 chạm để đồng bộ sang điện thoại">📱 Link điện thoại</button>`
+                    : `<button type="button" class="chip sm" id="gateGhToggle">☁️ Kết nối GitHub DB</button>`
                 }
                  <button type="button" class="btn sm" id="pickerSignOutBtn">Đăng xuất</button>`
           }
@@ -124,18 +126,18 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
                 ${
                   acc.picture
                     ? `<img src="${esc(acc.picture)}" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover">`
-                    : `<span class="gate-acc-av">${esc((acc.name || acc.email || 'U').slice(0, 1).toUpperCase())}</span>`
+                    : `<span class="gate-acc-av">${esc((acc.email || 'U').slice(0, 1).toUpperCase())}</span>`
                 }
                 <div style="min-width:0">
-                  <div class="row" style="gap:6px">
-                    <strong style="font-size:14px">${esc(acc.name)}</strong>
+                  <div class="row" style="gap:6px;flex-wrap:wrap">
+                    <strong style="font-size:14.5px;word-break:break-all">${esc(acc.email)}</strong>
                     ${
                       acc.googleLinked || String(acc.authMode || '').startsWith('google')
                         ? `<span class="tag hsk1" style="font-size:11px">${GOOGLE_G_SVG} Đã liên kết Google</span>`
                         : `<button type="button" class="chip sm" id="openLinkGoogleBtn" style="font-size:11.5px;padding:3px 9px">${GOOGLE_G_SVG} Liên kết Google</button>`
                     }
                   </div>
-                  <div class="mut" style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis">${esc(acc.email)}</div>
+                  <div class="mut" style="font-size:12px">Tất cả người học bên dưới gắn liền với email này · ${ghReady ? `☁️ Đồng bộ ${esc(ghCfg.owner)}/${esc(ghCfg.repo)}` : 'Lưu trên trình duyệt máy này'}</div>
                 </div>
               </div>
               <span class="tag pri" style="font-size:11.5px">Bước 2 / 2 · Chọn người học</span>
@@ -143,6 +145,98 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
           : ''
       }
     `;
+  }
+
+  function renderGithubDrawerHtml() {
+    const clientId = S.caps.googleClientId || '';
+    const ghCfg = getGithubDbConfig();
+    const ghReady = isGithubDbReady();
+    return `
+      <section class="card gate-gh-drawer" id="gateGhDrawer" ${showGhDrawer ? '' : 'hidden'}>
+        <div class="row-between" style="margin-bottom:10px">
+          <div class="row" style="gap:8px">
+            <h3 style="margin:0">☁️ Kết nối Cơ sở dữ liệu GitHub</h3>
+            <span class="tag ${ghReady ? 'hsk1' : 'info'}">${ghReady ? `● Đã kết nối ${esc(ghCfg.owner)}/${esc(ghCfg.repo)}` : 'Chưa kết nối'}</span>
+          </div>
+          <button type="button" class="icon-btn sm" id="closeGhDrawerBtn" aria-label="Đóng">✕</button>
+        </div>
+        <p class="mut" style="font-size:13px;margin:0 0 12px">
+          Kết nối kho riêng tư <code>ninlingo-db</code> để tự động đồng bộ toàn bộ email, danh sách người học và tiến độ giữa <b>máy tính và điện thoại</b>. (Mẹo: trên máy tính đã kết nối, bấm <b>📱 Link điện thoại</b> gửi sang điện thoại để kết nối 1 chạm!)
+        </p>
+        <form id="gateGhForm" class="stack-v" style="gap:10px">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+            <label class="auth-lbl">GitHub Username
+              <input type="text" id="gateGhOwner" required value="${esc(ghCfg.owner)}" placeholder="Hoainq3979">
+            </label>
+            <label class="auth-lbl">Repo Database (Private)
+              <input type="text" id="gateGhRepo" required value="${esc(ghCfg.repo)}" placeholder="ninlingo-db">
+            </label>
+            <label class="auth-lbl">Branch
+              <input type="text" id="gateGhBranch" value="${esc(ghCfg.branch)}" placeholder="main">
+            </label>
+          </div>
+          <label class="auth-lbl">Fine-grained Personal Access Token (chỉ lưu trong trình duyệt này)
+            <input type="password" id="gateGhToken" value="${esc(ghCfg.token)}" placeholder="github_pat_…" autocomplete="off">
+          </label>
+          <div class="row-between">
+            <details style="font-size:12.5px">
+              <summary style="cursor:pointer;font-weight:700;color:var(--primary)">⚙️ Gắn Google OAuth Client ID (tùy chọn)</summary>
+              <div class="row" style="gap:8px;margin-top:8px">
+                <input type="text" id="gateClientIdIn" value="${esc(clientId)}" placeholder="xxxx.apps.googleusercontent.com" style="flex:1;min-width:220px">
+                <button type="button" class="btn sm" id="gateSaveCidBtn">Lưu Client ID</button>
+              </div>
+            </details>
+            <button type="submit" class="btn pri sm" id="gateGhSaveBtn">🔗 Kết nối & Tải dữ liệu</button>
+          </div>
+        </form>
+      </section>
+    `;
+  }
+
+  function bindGithubDrawer() {
+    const toggleBtn = $('#gateGhToggle', root);
+    if (toggleBtn) toggleBtn.onclick = () => { showGhDrawer = !showGhDrawer; draw(); };
+    const closeBtn = $('#closeGhDrawerBtn', root);
+    if (closeBtn) closeBtn.onclick = () => { showGhDrawer = false; draw(); };
+    const form = $('#gateGhForm', root);
+    if (form) {
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = $('#gateGhSaveBtn', root);
+        const old = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang kiểm tra…';
+        try {
+          const cfg = saveGithubDbConfig({
+            owner: $('#gateGhOwner', root).value,
+            repo: $('#gateGhRepo', root).value,
+            branch: $('#gateGhBranch', root).value || 'main',
+            path: 'db/accounts_store.json',
+            token: $('#gateGhToken', root).value,
+          });
+          const info = await testGithubDb(cfg);
+          await syncWithGithubNow('both');
+          savedAccounts = await listAccounts().catch(() => []);
+          sfx.win();
+          toast(`✅ Đã kết nối & đồng bộ ${info.fullName}!`);
+          showGhDrawer = false;
+          draw();
+        } catch (err) {
+          toast('❌ ' + (err.message || err));
+          btn.disabled = false;
+          btn.textContent = old;
+        }
+      };
+    }
+    const cidBtn = $('#gateSaveCidBtn', root);
+    if (cidBtn) {
+      cidBtn.onclick = async () => {
+        const val = $('#gateClientIdIn', root).value.trim();
+        await saveGoogleClientId(val);
+        toast(val ? 'Đã lưu Google Client ID!' : 'Đã xóa Google Client ID');
+        draw();
+      };
+    }
   }
 
   function renderStage1Auth() {
@@ -207,9 +301,8 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
                 </button>
 
                 <form id="googleQuickForm" class="google-inline-box stack-v" ${showGoogleForm ? '' : 'hidden'}>
-                  <div style="font-size:12.5px;font-weight:700;color:var(--muted-fg)">Nhập Gmail để đăng nhập / liên kết tài khoản Google:</div>
+                  <div style="font-size:12.5px;font-weight:700;color:var(--muted-fg)">Nhập địa chỉ Gmail để đăng nhập / liên kết tài khoản Google:</div>
                   <input type="email" id="gateGEmail" required placeholder="vd: quanghoai1211@gmail.com" autocomplete="email">
-                  <input type="text" id="gateGName" placeholder="Tên hiển thị (tùy chọn, vd: Nguyễn Quang Hoài)">
                   <button type="submit" class="btn pri" id="gateGSubmit">${GOOGLE_G_SVG} Tiếp tục với Google →</button>
                 </form>
               </div>
@@ -228,19 +321,16 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
                       <button type="submit" class="btn pri lg" id="loginSubmitBtn" style="width:100%;margin-top:4px">Đăng nhập →</button>
                     </form>`
                   : `<form id="emailRegisterForm" class="stack-v" style="gap:11px">
-                      <label class="auth-lbl">Họ tên chủ tài khoản
-                        <input type="text" id="regName" required placeholder="vd: Nguyễn Quang Hoài" autocomplete="name">
-                      </label>
-                      <label class="auth-lbl">Email đăng ký
+                      <label class="auth-lbl">Email đăng ký *
                         <input type="email" id="regEmail" required placeholder="vd: ten@gmail.com" autocomplete="email">
                       </label>
-                      <label class="auth-lbl">Mật khẩu (tối thiểu 6 ký tự)
+                      <label class="auth-lbl">Mật khẩu (tối thiểu 6 ký tự) *
                         <input type="password" id="regPass" required minlength="6" placeholder="Tạo mật khẩu" autocomplete="new-password">
                       </label>
-                      <label class="auth-lbl">Nhập lại mật khẩu
+                      <label class="auth-lbl">Nhập lại mật khẩu *
                         <input type="password" id="regPass2" required minlength="6" placeholder="Xác nhận mật khẩu" autocomplete="new-password">
                       </label>
-                      <button type="submit" class="btn pri lg" id="regSubmitBtn" style="width:100%;margin-top:4px">Tạo tài khoản mới →</button>
+                      <button type="submit" class="btn pri lg" id="regSubmitBtn" style="width:100%;margin-top:4px">Tạo tài khoản bằng Email →</button>
                     </form>`
               }
 
@@ -248,17 +338,17 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
                 savedAccounts.length
                   ? `<div class="auth-saved-box">
                       <div style="font-size:12.5px;font-weight:700;color:var(--muted-fg);margin-bottom:8px">
-                        Tài khoản đã đồng bộ trên thiết bị này:
+                        Email đã đồng bộ trên thiết bị này:
                       </div>
                       <div class="stack-v" style="gap:7px">
                         ${savedAccounts
                           .map((a) => {
                             const isG = a.googleLinked || String(a.authMode || '').startsWith('google');
-                            return `<button type="button" class="pl-item" data-saved-acc="${esc(a.email)}" data-saved-name="${esc(a.name)}" data-saved-google="${isG ? '1' : '0'}" data-saved-pw="${a.hasPassword ? '1' : '0'}">
-                              <span class="pl-num" style="background:var(--primary);color:#fff;border:0">${esc((a.name || a.email).slice(0, 1).toUpperCase())}</span>
+                            return `<button type="button" class="pl-item" data-saved-acc="${esc(a.email)}" data-saved-google="${isG ? '1' : '0'}" data-saved-pw="${a.hasPassword ? '1' : '0'}">
+                              <span class="pl-num" style="background:var(--primary);color:#fff;border:0">${esc((a.email || 'U').slice(0, 1).toUpperCase())}</span>
                               <span style="flex:1;min-width:0;text-align:left">
-                                <strong style="display:block;font-size:13.5px">${esc(a.name)}</strong>
-                                <small class="mut" style="font-size:12px">${esc(a.email)} · ${a.learnerCount} người học</small>
+                                <strong style="display:block;font-size:13.5px;overflow:hidden;text-overflow:ellipsis">${esc(a.email)}</strong>
+                                <small class="mut" style="font-size:12px">${a.learnerCount} người học</small>
                               </span>
                               <span class="tag ${isG ? 'hsk1' : 'pri'}" style="font-size:11px">${isG ? 'Google →' : 'Điền email'}</span>
                             </button>`;
@@ -271,45 +361,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
             </section>
           </div>
 
-          <!-- Collapsible GitHub DB + Google OAuth Drawer -->
-          <section class="card gate-gh-drawer" id="gateGhDrawer" ${showGhDrawer ? '' : 'hidden'}>
-            <div class="row-between" style="margin-bottom:10px">
-              <div class="row" style="gap:8px">
-                <h3 style="margin:0">☁️ Kết nối Cơ sở dữ liệu GitHub</h3>
-                <span class="tag ${ghReady ? 'hsk1' : 'info'}">${ghReady ? `● Đã kết nối ${esc(ghCfg.owner)}/${esc(ghCfg.repo)}` : 'Chưa kết nối'}</span>
-              </div>
-              <button type="button" class="icon-btn sm" id="closeGhDrawerBtn" aria-label="Đóng">✕</button>
-            </div>
-            <p class="mut" style="font-size:13px;margin:0 0 12px">
-              Kết nối kho riêng tư <code>ninlingo-db</code> để kéo toàn bộ tài khoản và hồ sơ người học về thiết bị này trước khi đăng nhập.
-            </p>
-            <form id="gateGhForm" class="stack-v" style="gap:10px">
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
-                <label class="auth-lbl">GitHub Username
-                  <input type="text" id="gateGhOwner" required value="${esc(ghCfg.owner)}" placeholder="Hoainq3979">
-                </label>
-                <label class="auth-lbl">Repo Database (Private)
-                  <input type="text" id="gateGhRepo" required value="${esc(ghCfg.repo)}" placeholder="ninlingo-db">
-                </label>
-                <label class="auth-lbl">Branch
-                  <input type="text" id="gateGhBranch" value="${esc(ghCfg.branch)}" placeholder="main">
-                </label>
-              </div>
-              <label class="auth-lbl">Fine-grained Personal Access Token (chỉ lưu trong trình duyệt này)
-                <input type="password" id="gateGhToken" value="${esc(ghCfg.token)}" placeholder="github_pat_…" autocomplete="off">
-              </label>
-              <div class="row-between">
-                <details style="font-size:12.5px">
-                  <summary style="cursor:pointer;font-weight:700;color:var(--primary)">⚙️ Gắn Google OAuth Client ID (tùy chọn)</summary>
-                  <div class="row" style="gap:8px;margin-top:8px">
-                    <input type="text" id="gateClientIdIn" value="${esc(clientId)}" placeholder="xxxx.apps.googleusercontent.com" style="flex:1;min-width:220px">
-                    <button type="button" class="btn sm" id="gateSaveCidBtn">Lưu Client ID</button>
-                  </div>
-                </details>
-                <button type="submit" class="btn pri sm" id="gateGhSaveBtn">🔗 Kết nối & Kéo tài khoản</button>
-              </div>
-            </form>
-          </section>
+          ${renderGithubDrawerHtml()}
         </main>
       </div>
     `;
@@ -325,14 +377,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
       onThemeToggle();
       draw();
     };
-    $('#gateGhToggle', root).onclick = () => {
-      showGhDrawer = !showGhDrawer;
-      draw();
-    };
-    $('#closeGhDrawerBtn', root).onclick = () => {
-      showGhDrawer = false;
-      draw();
-    };
+    bindGithubDrawer();
 
     $$('[data-auth-tab]', root).forEach((btn) => {
       btn.onclick = () => {
@@ -369,15 +414,17 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
       e.preventDefault();
       showErr('');
       const email = $('#gateGEmail', root).value.trim();
-      const name = $('#gateGName', root).value.trim();
+      const btn = $('#gateGSubmit', root);
+      btn.disabled = true;
       try {
-        await signInWithGoogle({ email, name });
+        await signInWithGoogle({ email });
         sfx.win();
-        toast(`Đăng nhập Google thành công! Hãy chọn người học.`);
+        toast(`Đăng nhập thành công (${S.auth.account.email})!`);
         pickerFormMode = null;
         draw();
       } catch (err) {
         showErr(err.message || String(err));
+        btn.disabled = false;
       }
     };
 
@@ -391,7 +438,7 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
         try {
           await signInWithEmail({ email, password });
           sfx.win();
-          toast(`Chào mừng ${S.auth.account.name}! Hãy chọn tài khoản người học.`);
+          toast(`Đăng nhập thành công (${S.auth.account.email})!`);
           pickerFormMode = null;
           draw();
         } catch (err) {
@@ -405,7 +452,6 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
       regForm.onsubmit = async (e) => {
         e.preventDefault();
         showErr('');
-        const name = $('#regName', root).value.trim();
         const email = $('#regEmail', root).value.trim();
         const pass = $('#regPass', root).value;
         const pass2 = $('#regPass2', root).value;
@@ -414,9 +460,9 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
           return;
         }
         try {
-          await registerWithEmail({ email, password: pass, name });
+          await registerWithEmail({ email, password: pass });
           sfx.win();
-          toast('🎉 Đăng ký thành công! Chọn hoặc tạo người học để bắt đầu.');
+          toast(`🎉 Đăng ký thành công (${S.auth.account.email})!`);
           pickerFormMode = null;
           draw();
         } catch (err) {
@@ -429,13 +475,12 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
       btn.onclick = async () => {
         showErr('');
         const email = btn.dataset.savedAcc;
-        const name = btn.dataset.savedName;
         const isGoogle = btn.dataset.savedGoogle === '1';
         if (isGoogle) {
           try {
-            await signInWithGoogle({ email, name });
+            await signInWithGoogle({ email });
             sfx.ok();
-            toast(`Chào mừng trở lại, ${S.auth.account.name}! Chọn người học để bắt đầu.`);
+            toast(`Chào mừng trở lại (${S.auth.account.email})!`);
             pickerFormMode = null;
             draw();
           } catch (err) {
@@ -450,41 +495,6 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
         }
       };
     });
-
-    $('#gateGhForm', root).onsubmit = async (e) => {
-      e.preventDefault();
-      const btn = $('#gateGhSaveBtn', root);
-      const old = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = '⏳ Đang kiểm tra…';
-      try {
-        const cfg = saveGithubDbConfig({
-          owner: $('#gateGhOwner', root).value,
-          repo: $('#gateGhRepo', root).value,
-          branch: $('#gateGhBranch', root).value || 'main',
-          path: 'db/accounts_store.json',
-          token: $('#gateGhToken', root).value,
-        });
-        const info = await testGithubDb(cfg);
-        await syncWithGithubNow('pull');
-        savedAccounts = await listAccounts().catch(() => []);
-        sfx.win();
-        toast(`✅ Đã kết nối ${info.fullName} & tải ${savedAccounts.length} tài khoản!`);
-        showGhDrawer = false;
-        draw();
-      } catch (err) {
-        toast('❌ ' + (err.message || err));
-        btn.disabled = false;
-        btn.textContent = old;
-      }
-    };
-
-    $('#gateSaveCidBtn', root).onclick = async () => {
-      const val = $('#gateClientIdIn', root).value.trim();
-      await saveGoogleClientId(val);
-      toast(val ? 'Đã lưu Google Client ID!' : 'Đã xóa Google Client ID');
-      draw();
-    };
   }
 
   function renderLearnerForm(lr, isFirstLearner) {
@@ -608,8 +618,23 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
 
           <div class="picker-head">
             <h1>Chọn tài khoản người học</h1>
-            <p class="mut">Chọn một người học trong danh sách bên dưới để mở giao diện học tập, hoặc tạo thêm người học mới nếu cần.</p>
+            <p class="mut">Tất cả người học bên dưới gắn liền với tài khoản <b>${esc(acc.email)}</b>. Chọn người học để vào học hoặc tạo thêm mới nếu cần.</p>
           </div>
+
+          ${
+            !ghReady
+              ? `<section class="card" style="max-width:960px;width:100%;margin:0 auto 18px;border-left:4px solid var(--secondary);background:var(--secondary-soft)">
+                  <div class="row-between" style="gap:10px;flex-wrap:wrap">
+                    <div style="font-size:13.5px;line-height:1.5">
+                      <b>⚠️ Thiết bị này chưa kết nối GitHub Database:</b> Người học tạo trên máy tính/điện thoại khác sẽ chỉ đồng bộ sang đây sau khi kết nối <code>ninlingo-db</code> (hoặc mở <b>📱 Link điện thoại</b> gửi từ máy tính).
+                    </div>
+                    <button type="button" class="btn sm pri" id="pickerConnectGhBtn">☁️ Kết nối GitHub DB</button>
+                  </div>
+                </section>`
+              : ''
+          }
+
+          ${renderGithubDrawerHtml()}
 
           <!-- Section Header: Learner List + Prominent Create New Learner Button -->
           <div class="picker-list-bar">
@@ -679,6 +704,27 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
       onThemeToggle();
       draw();
     };
+    bindGithubDrawer();
+    const pickerConnectGh = $('#pickerConnectGhBtn', root);
+    if (pickerConnectGh) {
+      pickerConnectGh.onclick = () => {
+        showGhDrawer = true;
+        draw();
+      };
+    }
+    const mobLinkBtn = $('#pickerMobLinkBtn', root);
+    if (mobLinkBtn) {
+      mobLinkBtn.onclick = async () => {
+        const link = buildDeviceSetupLink();
+        if (!link) return;
+        try {
+          await navigator.clipboard.writeText(link);
+          toast('📱 Đã sao chép link đồng bộ! Gửi sang điện thoại và mở link đó để tự động tải tất cả người học.');
+        } catch {
+          prompt('Sao chép link đồng bộ này gửi sang điện thoại:', link);
+        }
+      };
+    }
 
     const syncBtn = $('#pickerSyncBtn', root);
     if (syncBtn) {
@@ -852,14 +898,22 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
           return;
         }
         try {
-          await createLearner(payload, false, false);
+          saveListBtn.disabled = true;
+          saveListBtn.textContent = '⏳ Đang lưu…';
+          const res = await createLearner(payload, false, false);
           pickerFormMode = null;
           pickerEditLearner = null;
           sfx.ok();
-          toast(`✅ Đã thêm "${payload.name}" vào danh sách người học!`);
+          toast(
+            res.synced
+              ? `☁️ Đã lưu "${payload.name}" lên GitHub DB!`
+              : `✅ Đã thêm "${payload.name}" (lưu trên máy này)`
+          );
           draw();
         } catch (err) {
           toast('Lỗi: ' + err.message);
+          saveListBtn.disabled = false;
+          saveListBtn.textContent = '+ Lưu vào danh sách';
         }
       };
     }
@@ -869,6 +923,11 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
       const payload = readPayload();
       if (!payload.name) return;
 
+      const submitBtn = $('#pickerLrForm button[type="submit"]', root);
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '⏳ Đang lưu…';
+      }
       try {
         if (pickerFormMode === 'edit' && pickerEditLearner) {
           await updateLearner(pickerEditLearner.id, payload);
@@ -878,15 +937,23 @@ export async function renderAuthGate(root, { onComplete, onThemeToggle }) {
           pickerEditLearner = null;
           draw();
         } else {
-          await createLearner(payload, false, true);
+          const res = await createLearner(payload, false, true);
           pickerFormMode = null;
           pickerEditLearner = null;
           sfx.win();
-          toast(`🎉 Chào mừng ${payload.name}! Bắt đầu học ngay.`);
+          toast(
+            res.synced
+              ? `☁️ Đã lưu "${payload.name}" lên GitHub DB! Bắt đầu học thôi.`
+              : `🎉 Chào mừng ${payload.name}! Bắt đầu học ngay.`
+          );
           onComplete();
         }
       } catch (err) {
         toast('Lỗi: ' + err.message);
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = pickerFormMode === 'edit' ? 'Lưu thay đổi' : '✓ Tạo & Vào học ngay';
+        }
       }
     };
   }

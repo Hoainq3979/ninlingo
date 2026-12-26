@@ -62,16 +62,76 @@ def save_config(cfg):
     os.replace(tmp, CONFIG_PATH)
 
 
+def normalize_store(raw):
+    if not isinstance(raw, dict):
+        return {"accounts": {}, "states": {}}
+    accounts = {}
+    states = {}
+    old_to_email = {}
+
+    for raw_key, acc in (raw.get("accounts") or {}).items():
+        if not isinstance(acc, dict):
+            continue
+        email = str(acc.get("email") or (raw_key if "@" in raw_key else "")).strip().lower()
+        if not email or "@" not in email:
+            continue
+        old_to_email[raw_key] = email
+        if acc.get("id"):
+            old_to_email[str(acc["id"])] = email
+        old_to_email[email] = email
+
+        ex = accounts.get(email)
+        deleted = {**((ex or {}).get("deletedLearners") or {}), **(acc.get("deletedLearners") or {})}
+        lr_map = {}
+        for l in (ex or {}).get("learners", []):
+            if isinstance(l, dict) and l.get("id"):
+                lr_map[l["id"]] = {**l, "ownerEmail": email}
+        for l in acc.get("learners", []):
+            if isinstance(l, dict) and l.get("id"):
+                prev = lr_map.get(l["id"])
+                if not prev or (l.get("updatedAt") or l.get("createdAt") or 0) >= (prev.get("updatedAt") or prev.get("createdAt") or 0):
+                    lr_map[l["id"]] = {**(prev or {}), **l, "ownerEmail": email}
+
+        g_linked = bool((ex or {}).get("googleLinked") or acc.get("googleLinked") or str(acc.get("authMode") or "").startswith("google"))
+        merged = {
+            "id": email,
+            "email": email,
+            "picture": acc.get("picture") or (ex or {}).get("picture") or "",
+            "authMode": acc.get("authMode") or (ex or {}).get("authMode") or "email_password",
+            "googleLinked": g_linked,
+            "googleEmail": str(acc.get("googleEmail") or (ex or {}).get("googleEmail") or (email if g_linked else "")).strip().lower(),
+            "createdAt": min(acc.get("createdAt") or int(time.time() * 1000), (ex or {}).get("createdAt") or acc.get("createdAt") or int(time.time() * 1000)),
+            "lastLoginAt": max(acc.get("lastLoginAt") or 0, (ex or {}).get("lastLoginAt") or 0),
+            "learners": [l for l in lr_map.values() if l["id"] not in deleted],
+        }
+        pw_hash = acc.get("passwordHash") or (ex or {}).get("passwordHash")
+        if pw_hash:
+            merged["passwordSalt"] = acc.get("passwordSalt") or (ex or {}).get("passwordSalt") or ""
+            merged["passwordHash"] = pw_hash
+        if deleted:
+            merged["deletedLearners"] = deleted
+        accounts[email] = merged
+
+    for skey, st in (raw.get("states") or {}).items():
+        if ":" not in skey:
+            continue
+        old_id, lr_id = skey.rsplit(":", 1)
+        email = old_to_email.get(old_id) or (old_id.strip().lower() if "@" in old_id else "")
+        if not email or not lr_id:
+            continue
+        if lr_id in (accounts.get(email) or {}).get("deletedLearners", {}):
+            continue
+        states[f"{email}:{lr_id}"] = st
+
+    return {"accounts": accounts, "states": states}
+
+
 def load_store():
     if not os.path.isfile(STORE_PATH):
         return {"accounts": {}, "states": {}}
     try:
         data = json.load(open(STORE_PATH, encoding="utf-8"))
-        if not isinstance(data, dict):
-            return {"accounts": {}, "states": {}}
-        data.setdefault("accounts", {})
-        data.setdefault("states", {})
-        return data
+        return normalize_store(data)
     except Exception:
         return {"accounts": {}, "states": {}}
 
@@ -80,13 +140,12 @@ def save_store(store):
     os.makedirs(DATA_DIR, exist_ok=True)
     tmp = STORE_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(store, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump(normalize_store(store), f, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, STORE_PATH)
 
 
 def make_account_id(email: str, sub: str = ""):
-    raw = (sub or email).strip().lower().encode("utf-8")
-    return "g_" + hashlib.sha256(raw).hexdigest()[:16]
+    return email.strip().lower()
 
 
 def decode_jwt_payload(token: str):
@@ -197,9 +256,8 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                 store = load_store()
                 accs = [
                     {
-                        "id": a["id"],
+                        "id": a["email"],
                         "email": a["email"],
-                        "name": a["name"],
                         "picture": a.get("picture", ""),
                         "authMode": a.get("authMode", "local"),
                         "googleLinked": bool(a.get("googleLinked") or str(a.get("authMode", "")).startswith("google")),
@@ -211,21 +269,21 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json({"accounts": accs})
             return
 
-        m = re.fullmatch(r"/api/account/([A-Za-z0-9_-]+)", path)
+        m = re.fullmatch(r"/api/account/([^/]+)", path)
         if m:
-            acc_id = m.group(1)
+            acc_id = urllib.parse.unquote(m.group(1)).strip().lower()
             with STORE_LOCK:
                 store = load_store()
                 acc = store["accounts"].get(acc_id)
                 if not acc:
                     self._send_json({"error": "Account not found"}, 404)
                     return
-                # Attach quick stats summary for each learner
                 learners_out = []
                 for lr in acc.get("learners", []):
                     st = store["states"].get(f"{acc_id}:{lr['id']}", {})
                     learners_out.append({
                         **lr,
+                        "ownerEmail": acc_id,
                         "stats": {
                             "doneLessons": len((st.get("prog") or {}).get("done", {})),
                             "srsCount": len(st.get("srs") or {}),
@@ -233,12 +291,13 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                             "daysCount": len((st.get("prog") or {}).get("days", {})),
                         },
                     })
-                self._send_json({**acc, "learners": learners_out})
+                self._send_json({**acc, "id": acc_id, "email": acc_id, "learners": learners_out})
             return
 
-        m = re.fullmatch(r"/api/learner/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/state", path)
+        m = re.fullmatch(r"/api/learner/([^/]+)/([^/]+)/state", path)
         if m:
-            acc_id, lr_id = m.group(1), m.group(2)
+            acc_id = urllib.parse.unquote(m.group(1)).strip().lower()
+            lr_id = urllib.parse.unquote(m.group(2))
             with STORE_LOCK:
                 store = load_store()
                 st = store["states"].get(f"{acc_id}:{lr_id}", {})
@@ -350,9 +409,9 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json({"account": acc})
             return
 
-        m = re.fullmatch(r"/api/account/([A-Za-z0-9_-]+)/link-google", path)
+        m = re.fullmatch(r"/api/account/([^/]+)/link-google", path)
         if m:
-            acc_id = m.group(1)
+            acc_id = urllib.parse.unquote(m.group(1)).strip().lower()
             g_email = str(body.get("googleEmail") or "").strip().lower()
             g_pic = str(body.get("picture") or "").strip()
             g_name = str(body.get("name") or "").strip()
@@ -442,9 +501,9 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json({"account": acc})
             return
 
-        m = re.fullmatch(r"/api/account/([A-Za-z0-9_-]+)/learners", path)
+        m = re.fullmatch(r"/api/account/([^/]+)/learners", path)
         if m:
-            acc_id = m.group(1)
+            acc_id = urllib.parse.unquote(m.group(1)).strip().lower()
             name = str(body.get("name") or "").strip()
             if not name:
                 self._send_json({"error": "Vui lòng nhập tên người học"}, 400)
@@ -489,9 +548,17 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json({"error": "Invalid JSON"}, 400)
             return
 
-        m = re.fullmatch(r"/api/account/([A-Za-z0-9_-]+)/learners/([A-Za-z0-9_-]+)", path)
+        if path == "/api/store/sync":
+            incoming = body.get("store") or {}
+            with STORE_LOCK:
+                save_store(incoming)
+            self._send_json({"ok": True})
+            return
+
+        m = re.fullmatch(r"/api/account/([^/]+)/learners/([^/]+)", path)
         if m:
-            acc_id, lr_id = m.group(1), m.group(2)
+            acc_id = urllib.parse.unquote(m.group(1)).strip().lower()
+            lr_id = urllib.parse.unquote(m.group(2))
             with STORE_LOCK:
                 store = load_store()
                 acc = store["accounts"].get(acc_id)
@@ -502,16 +569,17 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                 if not target:
                     self._send_json({"error": "Learner not found"}, 404)
                     return
-                for key in ("name", "avatar", "color", "roadmapId", "targetHsk", "startLesson", "dailyGoal", "dailyPhrases", "note"):
+                for key in ("name", "avatar", "color", "roadmapId", "targetHsk", "startLesson", "dailyGoal", "dailyPhrases", "note", "updatedAt"):
                     if key in body:
                         target[key] = body[key]
                 save_store(store)
             self._send_json({"learner": target})
             return
 
-        m = re.fullmatch(r"/api/learner/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/state", path)
+        m = re.fullmatch(r"/api/learner/([^/]+)/([^/]+)/state", path)
         if m:
-            acc_id, lr_id = m.group(1), m.group(2)
+            acc_id = urllib.parse.unquote(m.group(1)).strip().lower()
+            lr_id = urllib.parse.unquote(m.group(2))
             with STORE_LOCK:
                 store = load_store()
                 store["states"][f"{acc_id}:{lr_id}"] = body.get("state", {})
@@ -525,9 +593,10 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        m = re.fullmatch(r"/api/account/([A-Za-z0-9_-]+)/learners/([A-Za-z0-9_-]+)", path)
+        m = re.fullmatch(r"/api/account/([^/]+)/learners/([^/]+)", path)
         if m:
-            acc_id, lr_id = m.group(1), m.group(2)
+            acc_id = urllib.parse.unquote(m.group(1)).strip().lower()
+            lr_id = urllib.parse.unquote(m.group(2))
             with STORE_LOCK:
                 store = load_store()
                 acc = store["accounts"].get(acc_id)
@@ -535,6 +604,7 @@ class AppHandler(http.server.SimpleHTTPRequestHandler):
                     self._send_json({"error": "Account not found"}, 404)
                     return
                 acc["learners"] = [x for x in acc.get("learners", []) if x["id"] != lr_id]
+                acc.setdefault("deletedLearners", {})[lr_id] = int(time.time() * 1000)
                 store["states"].pop(f"{acc_id}:{lr_id}", None)
                 save_store(store)
             self._send_json({"ok": True})

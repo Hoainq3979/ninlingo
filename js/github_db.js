@@ -151,17 +151,20 @@ export async function pullGithubStore(cfgOverride = null) {
     cachedSha = data.sha || null;
     const decoded = base64ToUtf8(data.content || '');
     const parsed = JSON.parse(decoded || '{"accounts":{},"states":{}}');
-    parsed.accounts = parsed.accounts || {};
-    parsed.states = parsed.states || {};
+    const normalized = normalizeStore(parsed);
     setStatus('synced');
-    return parsed;
+    return normalized;
   } catch (e) {
     setStatus('error', e.message || String(e));
     throw e;
   }
 }
 
-/* ---------- Deep Merge for Multi-Device Conflict Resolution ---------- */
+/* ---------- Canonical Email-Keyed Store Normalization & Deep Merge ---------- */
+export function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
 function mergeLearnerState(a = {}, b = {}) {
   const pa = a.prog || {}, pb = b.prog || {};
   const prog = {
@@ -225,20 +228,150 @@ function mergeLearnerState(a = {}, b = {}) {
   };
 }
 
+function pickAuthMode(a, b) {
+  const rank = { google_oauth: 3, google_jwt: 3, google_local: 2, email_password: 1, local: 0 };
+  return (rank[b] || 0) >= (rank[a] || 0) ? (b || a || 'email_password') : (a || b || 'email_password');
+}
+
+/**
+ * Normalizes any store so EVERY account is canonically keyed by lowercase email
+ * and ALL learners + progress states are attached to that email key.
+ * Automatically migrates legacy random/hashed IDs (g_..., u_...) without data loss.
+ */
+export function normalizeStore(raw = { accounts: {}, states: {} }) {
+  const accounts = {};
+  const states = {};
+  const oldIdToEmail = {};
+
+  for (const [rawKey, acc] of Object.entries((raw && raw.accounts) || {})) {
+    if (!acc || typeof acc !== 'object') continue;
+    const email = normalizeEmail(acc.email || (rawKey.includes('@') ? rawKey : ''));
+    if (!email || !email.includes('@')) continue;
+
+    oldIdToEmail[rawKey] = email;
+    if (acc.id) oldIdToEmail[acc.id] = email;
+    oldIdToEmail[email] = email;
+
+    const existing = accounts[email];
+    const deleted = {
+      ...((existing && existing.deletedLearners) || {}),
+      ...(acc.deletedLearners || {}),
+    };
+
+    const lrMap = new Map();
+    for (const l of (existing && existing.learners) || []) {
+      if (l && l.id) lrMap.set(l.id, { ...l, ownerEmail: email });
+    }
+    for (const l of acc.learners || []) {
+      if (!l || !l.id) continue;
+      const prev = lrMap.get(l.id);
+      if (!prev || (l.updatedAt || l.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) {
+        lrMap.set(l.id, { ...(prev || {}), ...l, ownerEmail: email });
+      }
+    }
+
+    const googleLinked = Boolean(
+      (existing && existing.googleLinked) ||
+      acc.googleLinked ||
+      String(acc.authMode || '').startsWith('google')
+    );
+
+    accounts[email] = {
+      id: email,
+      email,
+      picture: acc.picture || (existing && existing.picture) || '',
+      authMode: pickAuthMode(existing && existing.authMode, acc.authMode),
+      googleLinked,
+      googleEmail: normalizeEmail(acc.googleEmail || (existing && existing.googleEmail) || (googleLinked ? email : '')),
+      ...(acc.passwordHash || (existing && existing.passwordHash)
+        ? {
+            passwordSalt: acc.passwordSalt || (existing && existing.passwordSalt) || '',
+            passwordHash: acc.passwordHash || (existing && existing.passwordHash) || '',
+          }
+        : {}),
+      createdAt: Math.min(
+        acc.createdAt || Date.now(),
+        (existing && existing.createdAt) || acc.createdAt || Date.now()
+      ),
+      lastLoginAt: Math.max(acc.lastLoginAt || 0, (existing && existing.lastLoginAt) || 0),
+      ...(Object.keys(deleted).length ? { deletedLearners: deleted } : {}),
+      learners: [...lrMap.values()].filter((l) => !deleted[l.id]),
+    };
+  }
+
+  for (const [stateKey, st] of Object.entries((raw && raw.states) || {})) {
+    const sep = stateKey.lastIndexOf(':');
+    if (sep <= 0) continue;
+    const oldAccId = stateKey.slice(0, sep);
+    const lrId = stateKey.slice(sep + 1);
+    const email = oldIdToEmail[oldAccId] || (oldAccId.includes('@') ? normalizeEmail(oldAccId) : '');
+    if (!email || !lrId) continue;
+    const acc = accounts[email];
+    if (acc && acc.deletedLearners && acc.deletedLearners[lrId]) continue;
+    const newKey = `${email}:${lrId}`;
+    states[newKey] = states[newKey] ? mergeLearnerState(states[newKey], st) : st;
+  }
+
+  return { accounts, states };
+}
+
 export function mergeStores(remote = { accounts: {}, states: {} }, local = { accounts: {}, states: {} }) {
-  const accounts = { ...(remote.accounts || {}) };
-  for (const [accId, locAcc] of Object.entries(local.accounts || {})) {
-    if (!accounts[accId]) {
-      accounts[accId] = locAcc;
+  const normR = normalizeStore(remote);
+  const normL = normalizeStore(local);
+
+  const accounts = { ...normR.accounts };
+  for (const [email, locAcc] of Object.entries(normL.accounts)) {
+    if (!accounts[email]) {
+      accounts[email] = locAcc;
     } else {
-      const remAcc = accounts[accId];
-      const lrMap = new Map((remAcc.learners || []).map((l) => [l.id, l]));
-      for (const l of locAcc.learners || []) lrMap.set(l.id, l);
-      accounts[accId] = { ...remAcc, ...locAcc, learners: [...lrMap.values()] };
+      const remAcc = accounts[email];
+      const deleted = {
+        ...(remAcc.deletedLearners || {}),
+        ...(locAcc.deletedLearners || {}),
+      };
+      const lrMap = new Map();
+      for (const l of remAcc.learners || []) {
+        if (l && l.id && !deleted[l.id]) lrMap.set(l.id, { ...l, ownerEmail: email });
+      }
+      for (const l of locAcc.learners || []) {
+        if (!l || !l.id || deleted[l.id]) continue;
+        const prev = lrMap.get(l.id);
+        if (!prev || (l.updatedAt || l.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) {
+          lrMap.set(l.id, { ...(prev || {}), ...l, ownerEmail: email });
+        }
+      }
+      const googleLinked = Boolean(remAcc.googleLinked || locAcc.googleLinked);
+      accounts[email] = {
+        ...remAcc,
+        ...locAcc,
+        id: email,
+        email,
+        authMode: pickAuthMode(remAcc.authMode, locAcc.authMode),
+        googleLinked,
+        googleEmail: normalizeEmail(locAcc.googleEmail || remAcc.googleEmail || (googleLinked ? email : '')),
+        passwordSalt: locAcc.passwordSalt || remAcc.passwordSalt || '',
+        passwordHash: locAcc.passwordHash || remAcc.passwordHash || '',
+        createdAt: Math.min(remAcc.createdAt || Date.now(), locAcc.createdAt || Date.now()),
+        lastLoginAt: Math.max(remAcc.lastLoginAt || 0, locAcc.lastLoginAt || 0),
+        ...(Object.keys(deleted).length ? { deletedLearners: deleted } : {}),
+        learners: [...lrMap.values()],
+      };
+      if (!accounts[email].passwordHash) {
+        delete accounts[email].passwordHash;
+        delete accounts[email].passwordSalt;
+      }
     }
   }
-  const states = { ...(remote.states || {}) };
-  for (const [key, locSt] of Object.entries(local.states || {})) {
+
+  const states = { ...normR.states };
+  for (const [key, locSt] of Object.entries(normL.states)) {
+    const sep = key.lastIndexOf(':');
+    const email = sep > 0 ? key.slice(0, sep) : '';
+    const lrId = sep > 0 ? key.slice(sep + 1) : '';
+    if (accounts[email]?.deletedLearners?.[lrId]) {
+      delete states[key];
+      continue;
+    }
     states[key] = states[key] ? mergeLearnerState(states[key], locSt) : locSt;
   }
   return { accounts, states };
