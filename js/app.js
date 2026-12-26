@@ -17,12 +17,12 @@ import {
   ROADMAP_TEMPLATES,
   clearActiveLearner,
   pushActiveLearnerState,
+  refreshActiveAccount,
   restoreSessionOnBoot,
   selectLearner,
   signOutGoogle,
-  syncWithGithubNow,
 } from './accounts.js';
-import { getGithubDbConfig, isGithubDbReady, onGithubSyncStatus, parseDeviceSetupParam } from './github_db.js';
+import { getCloudSession, onCloudSyncStatus } from './cloud_api.js';
 import { initMiniPlayer, sfx, stopSpeaking } from './speech.js';
 import { $, $$, esc, hydrateIcons, initGlobalModals, toast } from './ui.js';
 
@@ -121,7 +121,7 @@ function renderProfileDropdown() {
         : '<div class="mut" style="padding:8px;font-size:13px">Chưa có hồ sơ người học.</div>'
     }
     <button class="btn sm" id="goLearnerPickerBtn" style="margin-top:4px;width:100%">🔄 Đổi người học (màn hình chọn)</button>
-    <a class="btn sm pri" href="#tai-khoan" id="goManageAcc" style="width:100%">⚙️ Quản lý tài khoản & GitHub DB</a>
+    <a class="btn sm pri" href="#tai-khoan" id="goManageAcc" style="width:100%">⚙️ Quản lý tài khoản & Người học</a>
     <button class="btn sm" id="quickSignOutBtn" style="width:100%;color:var(--primary)">🚪 Đăng xuất</button>
   `;
   menu.hidden = false;
@@ -330,16 +330,15 @@ function initChrome() {
 
   registerLearnerSaveHook(pushActiveLearnerState);
   onStateChange(updateHud);
-  onGithubSyncStatus(({ state, lastSyncAt, error }) => {
+  onCloudSyncStatus(({ state, lastSyncAt, error }) => {
     const note = $('#syncNote');
     if (!note) return;
-    const c = getGithubDbConfig();
-    if (state === 'syncing') note.textContent = `⏳ Đang đồng bộ GitHub DB (${c.owner}/${c.repo})…`;
+    if (state === 'syncing') note.textContent = '⏳ Đang tự động đồng bộ dữ liệu…';
     else if (state === 'synced') {
       const t = lastSyncAt ? new Date(lastSyncAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
-      note.textContent = `☁️ Đã đồng bộ GitHub DB (${c.owner}/${c.repo})${t ? ' lúc ' + t : ''}.`;
+      note.textContent = `☁️ Đã tự động đồng bộ đám mây${t ? ' lúc ' + t : ''}.`;
     } else if (state === 'error') {
-      note.textContent = `⚠️ Lỗi đồng bộ GitHub DB: ${error}`;
+      note.textContent = `⚠️ Tạm lưu cục bộ (${error}).`;
     }
   });
   window.addEventListener('hashchange', route);
@@ -396,41 +395,19 @@ async function boot() {
 
     applyCustom();
 
-    // Handle 1-click GitHub DB setup link (?ghsetup=...) from EITHER query or hash BEFORE boot sync
-    const bootHash = parseHash();
-    const searchSetup = new URLSearchParams(location.search).get('ghsetup') || '';
-    const ghSetupCode = (bootHash.params && bootHash.params.ghsetup) || searchSetup;
-    if (ghSetupCode) {
-      const imported = parseDeviceSetupParam(ghSetupCode);
-      try { history.replaceState(null, '', location.pathname + '#login'); } catch { /* ignore */ }
-      if (imported) {
-        try {
-          await syncWithGithubNow('pull');
-          toast(`✅ Đã kết nối GitHub DB (${imported.owner}/${imported.repo}) & đồng bộ danh sách người học!`);
-        } catch (err) {
-          toast('⚠️ Đã lưu cấu hình GitHub DB nhưng chưa kéo được dữ liệu: ' + err.message);
-        }
-      }
-    }
-
-    // Auto-pull latest learners/progress when returning to this tab on phone/PC
+    // Auto-pull latest learners when returning to this tab on phone/PC
     let lastFocusPull = Date.now();
     document.addEventListener('visibilitychange', async () => {
-      if (document.visibilityState !== 'visible' || !isGithubDbReady()) return;
+      if (document.visibilityState !== 'visible' || !getCloudSession().token) return;
       if (Date.now() - lastFocusPull < 10000) return;
       lastFocusPull = Date.now();
       try {
-        await syncWithGithubNow('pull');
+        await refreshActiveAccount();
         if (!S.auth.learner) route();
       } catch { /* silent */ }
     });
 
     await restoreSessionOnBoot();
-    if (isGithubDbReady()) {
-      const c = getGithubDbConfig();
-      const note = $('#syncNote');
-      if (note) note.textContent = `☁️ Đã kết nối GitHub DB (${c.owner}/${c.repo}).`;
-    }
     route();
     startSync(route);
   } catch (e) {

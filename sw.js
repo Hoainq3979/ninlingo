@@ -1,7 +1,7 @@
 /* ==========================================================================
    NinLingo Service Worker (Offline-First PWA for GitHub Pages / Web)
    ========================================================================== */
-const CACHE_NAME = 'ninlingo-v3.4';
+const CACHE_NAME = 'ninlingo-v3.5';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const CORE_ASSETS = [
   './js/app.js',
   './js/state.js',
   './js/accounts.js',
+  './js/cloud_api.js',
   './js/github_db.js',
   './js/speech.js',
   './js/ui.js',

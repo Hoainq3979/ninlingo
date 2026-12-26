@@ -1,0 +1,10 @@
+name = "ninlingo-api"
+main = "src/index.js"
+compatibility_date = "2025-12-01"
+
+[vars]
+GITHUB_OWNER = "Hoainq3979"
+GITHUB_REPO = "ninlingo-db"
+GITHUB_BRANCH = "main"
+GITHUB_DB_PATH = "db/accounts_store.json"
+ALLOWED_ORIGINS = "https://hoainq3979.github.io,http://127.0.0.1:8765,http://localhost:8765"

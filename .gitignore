@@ -22,3 +22,7 @@ Thumbs.db
 * (1).*
 * (2).*
 /app.js
+
+# Cloudflare Wrangler local state
+worker/.wrangler/
+worker/.dev.vars
