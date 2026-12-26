@@ -19,7 +19,7 @@ Write-Host "=============================================" -ForegroundColor Cyan
 $authCheck = gh auth status 2>&1
 if ($LASTEXITCODE -ne 0) {
   Write-Host "`nChua dang nhap GitHub CLI. Dang mo trinh duyet de anh dang nhap GitHub..." -ForegroundColor Yellow
-  gh auth login --hostname github.com --git-protocol https --web
+  gh auth login --hostname github.com --git-protocol https --web --scopes "repo,workflow"
   if ($LASTEXITCODE -ne 0) { throw "Dang nhap GitHub that bai." }
 }
 
@@ -60,7 +60,7 @@ if ($LASTEXITCODE -ne 0) { $webExists = $false }
 
 if (-not $webExists) {
   Write-Host "`n[1/3] Dang tao repo web cong khai: $owner/$WebRepo ..." -ForegroundColor Cyan
-  gh repo create "$owner/$WebRepo" --public --description "NinLingo — Ung dung hoc tieng Trung hang ngay (HSK 1-4, 300 mau cau, Shadowing, Tu dien Pinyin)" --source="$AppDir" --remote=origin --push
+  gh repo create "$owner/$WebRepo" --public --description "NinLingo - Ung dung hoc tieng Trung hang ngay (HSK 1-4, 300 mau cau, Shadowing, Tu dien Pinyin)" --source="$AppDir" --remote=origin --push
 } else {
   Write-Host "`n[1/3] Dang day code moi nhat len $owner/$WebRepo ..." -ForegroundColor Cyan
   $hasOrigin = git remote get-url origin 2>$null
@@ -100,7 +100,7 @@ if (-not $dbExists) {
     -f branch="main" | Out-Null
   Write-Host "[OK] Da khoi tao db/accounts_store.json trong repo rieng tu $owner/$DbRepo!" -ForegroundColor Green
 } else {
-  Write-Host "`n[3/3] Kho Database $owner/$DbRepo da ton tai — giu nguyen du lieu hien co." -ForegroundColor Green
+  Write-Host "`n[3/3] Kho Database $owner/$DbRepo da ton tai - giu nguyen du lieu hien co." -ForegroundColor Green
 }
 
 $liveUrl = "https://$owner.github.io/$WebRepo/"
