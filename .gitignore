@@ -1,0 +1,19 @@
+# Private user data & secrets (NEVER commit to public ninlingo repo)
+data/accounts_store.json
+data/config.json
+data/*.tmp
+data/*.testbak
+
+# Local backups & raw parser scratch files
+backup_v1/
+.claude/
+tools/hsk1_slide.txt
+tools/hsk2_slide.txt
+tools/hsk2_np.txt
+tools/vocab_draft.json
+tools/__pycache__/
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db

@@ -1,0 +1,133 @@
+{
+  "groups": [
+    {
+      "id": "s1-2",
+      "label": "1–2 nét",
+      "desc": "Các nét cơ bản và bộ thủ đơn giản nhất",
+      "items": [
+        {"id":"r1","ch":"一","var":"","py":"yī","hv":"Nhất","vi":"Số một, ngang","tip":"Một nét ngang duy nhất — nền móng mọi chữ Hán"},
+        {"id":"r2","ch":"丨","var":"","py":"gǔn","hv":"Cổn","vi":"Nét sổ dọc","tip":"Nét sổ thẳng từ trên xuống dưới (như trong 中)"},
+        {"id":"r3","ch":"丶","var":"","py":"zhǔ","hv":"Chủ","vi":"Nét chấm","tip":"Một giọt mực nhỏ (như trên chữ 主)"},
+        {"id":"r4","ch":"丿","var":"","py":"piě","hv":"Phiệt","vi":"Nét phẩy","tip":"Nét nghiêng cong từ phải sang trái"},
+        {"id":"r5","ch":"乙","var":"乚","py":"yǐ","hv":"Ất","vi":"Can thứ 2, cong","tip":"Dáng cong như con chim hoặc lưỡi câu"},
+        {"id":"r6","ch":"二","var":"","py":"èr","hv":"Nhị","vi":"Số hai","tip":"Hai nét ngang: trên ngắn dưới dài"},
+        {"id":"r7","ch":"亠","var":"","py":"tóu","hv":"Đầu","vi":"Nắp, đầu","tip":"Nét chấm trên nét ngang như mái mũ (六, 高, 京)"},
+        {"id":"r8","ch":"人","var":"亻","py":"rén","hv":"Nhân","vi":"Người","tip":"Hai chân bước đi; đứng bên trái viết là 亻 (你, 他, 们)"},
+        {"id":"r9","ch":"儿","var":"","py":"ér","hv":"Nhi","vi":"Trẻ con, chân","tip":"Hai chân trẻ nhỏ (儿, 见, 元, 先)"},
+        {"id":"r10","ch":"八","var":"丷","py":"bā","hv":"Bát","vi":"Số tám, chia ra","tip":"Hai nét tách sang hai bên (八, 六, 共, 兴)"},
+        {"id":"r11","ch":"冖","var":"","py":"mì","hv":"Mịch","vi":"Trùm khăn, mái che","tip":"Cái nắp che phủ phía trên (写, 军)"},
+        {"id":"r12","ch":"冫","var":"","py":"bīng","hv":"Băng","vi":"Nước đá, lạnh","tip":"Hai chấm băng bên trái — chữ liên quan lạnh (冷, 冰, 准)"},
+        {"id":"r13","ch":"几","var":"","py":"jǐ","hv":"Kỷ","vi":"Cái bàn nhỏ, mấy","tip":"Hình chiếc ghế đẩu nhỏ (几, 机, 风)"},
+        {"id":"r14","ch":"刀","var":"刂","py":"dāo","hv":"Đao","vi":"Con dao","tip":"Đứng bên phải viết thành 刂 (分, 切, 到, 别)"},
+        {"id":"r15","ch":"力","var":"","py":"lì","hv":"Lực","vi":"Sức mạnh","tip":"Bắp tay/cái cày — việc cần sức (办, 动, 男, 帮)"},
+        {"id":"r16","ch":"十","var":"","py":"shí","hv":"Thập","vi":"Số mười","tip":"Hai nét giao chữ thập (十, 午, 半, 南)"},
+        {"id":"r17","ch":"卩","var":"","py":"jié","hv":"Tiết","vi":"Đốt tre, người quỳ","tip":"Người đang quỳ (即, 节, 印)"},
+        {"id":"r18","ch":"厂","var":"","py":"hǎn","hv":"Hán","vi":"Vách đá, nhà xưởng","tip":"Mái vách đá che (厂, 厅, 历, 原)"},
+        {"id":"r19","ch":"厶","var":"","py":"sī","hv":"Khư","vi":"Riêng tư","tip":"Hình vòng khép kín (去, 参, 台)"},
+        {"id":"r20","ch":"又","var":"","py":"yòu","hv":"Hựu","vi":"Lại nữa, bàn tay phải","tip":"Bàn tay cầm nắm (又, 友, 对, 双, 欢)"},
+        {"id":"r21","ch":"讠","var":"言","py":"yán","hv":"Ngôn","vi":"Lời nói, ngôn ngữ","tip":"Liên quan đến nói, đọc, hỏi, ngôn ngữ (请, 说, 话, 语, 谢, 课)"}
+      ]
+    },
+    {
+      "id": "s3",
+      "label": "3 nét",
+      "desc": "Nhóm bộ thủ tần suất cao nhất trong HSK1–HSK2",
+      "items": [
+        {"id":"r22","ch":"口","var":"","py":"kǒu","hv":"Khẩu","vi":"Cái miệng","tip":"Liên quan ăn uống, nói năng, tiếng kêu (吃, 喝, 叫, 吗, 呢, 吧)"},
+        {"id":"r23","ch":"囗","var":"","py":"wéi","hv":"Vi","vi":"Vây quanh, biên giới","tip":"Khung vuông bao bọc xung quanh (国, 回, 因, 园)"},
+        {"id":"r24","ch":"土","var":"","py":"tǔ","hv":"Thổ","vi":"Đất đai","tip":"Đất, chỗ ngồi, địa điểm (地, 坐, 场, 块, 城)"},
+        {"id":"r25","ch":"夕","var":"","py":"xī","hv":"Tịch","vi":"Chiều tối, trăng khuyết","tip":"Liên quan tối, nhiều (多, 外, 名, 岁)"},
+        {"id":"r26","ch":"大","var":"","py":"dà","hv":"Đại","vi":"To lớn","tip":"Người dang tay chân (大, 太, 天, 夫, 奇)"},
+        {"id":"r27","ch":"女","var":"","py":"nǚ","hv":"Nữ","vi":"Phụ nữ, con gái","tip":"Liên quan nữ giới, gia đình, tốt đẹp (妈, 姐, 妹, 她, 好, 姓)"},
+        {"id":"r28","ch":"子","var":"","py":"zǐ","hv":"Tử","vi":"Con cái, hạt","tip":"Đứa trẻ quấn tã (子, 字, 学, 孩, 好, 季)"},
+        {"id":"r29","ch":"宀","var":"","py":"mián","hv":"Miên","vi":"Mái nhà","tip":"Mái nhà che chở — chữ liên quan nhà cửa (家, 安, 室, 客, 宿, 完)"},
+        {"id":"r30","ch":"寸","var":"","py":"cùn","hv":"Thốn","vi":"Tấc, bàn tay","tip":"Đo lường hoặc tay làm việc (对, 时, 过, 导, 寺)"},
+        {"id":"r31","ch":"小","var":"","py":"xiǎo","hv":"Tiểu","vi":"Nhỏ bé","tip":"Ba hạt nhỏ (小, 少, 尖, 尔)"},
+        {"id":"r32","ch":"尸","var":"","py":"shī","hv":"Thi","vi":"Thân thể, mái nhà","tip":"Liên quan cơ thể hoặc căn phòng (屋, 层, 居, 局, 尾)"},
+        {"id":"r33","ch":"山","var":"","py":"shān","hv":"Sơn","vi":"Ngọn núi","tip":"Ba đỉnh núi nhấp nhô (山, 岁, 岛, 峰)"},
+        {"id":"r34","ch":"工","var":"","py":"gōng","hv":"Công","vi":"Công việc, thợ","tip":"Cái thước thợ mộc (工, 左, 差, 空)"},
+        {"id":"r35","ch":"己","var":"","py":"jǐ","hv":"Kỷ","vi":"Bản thân","tip":"Tự mình (己, 已, 记, 起)"},
+        {"id":"r36","ch":"巾","var":"","py":"jīn","hv":"Cân","vi":"Khăn vải","tip":"Liên quan vải vóc, chợ, cờ (市, 师, 布, 常, 带, 帮)"},
+        {"id":"r37","ch":"广","var":"","py":"guǎng","hv":"Nghiễm","vi":"Mái nhà rộng","tip":"Công trình, cửa hàng, phòng ốc (店, 床, 座, 庭, 康)"},
+        {"id":"r38","ch":"弓","var":"","py":"gōng","hv":"Cung","vi":"Cây cung","tip":"Hình cánh cung uốn cong (张, 弟, 强, 引)"},
+        {"id":"r39","ch":"彳","var":"","py":"chì","hv":"Xích","vi":"Bước chân trái","tip":"Liên quan đi lại, đường phố (很, 行, 得, 往, 律)"},
+        {"id":"r40","ch":"氵","var":"水","py":"shuǐ","hv":"Thủy","vi":"Nước","tip":"Ba giọt nước — sông, rửa, chất lỏng (汉, 没, 游, 洗, 汽, 渴)"},
+        {"id":"r41","ch":"忄","var":"心","py":"xīn","hv":"Tâm","vi":"Trái tim, tình cảm","tip":"Liên quan cảm xúc, suy nghĩ (忙, 快, 怕, 情, 懂, 惯)"},
+        {"id":"r42","ch":"扌","var":"手","py":"shǒu","hv":"Thủ","vi":"Bàn tay","tip":"Động tác dùng tay (打, 把, 找, 搬, 拍, 拿, 换)"},
+        {"id":"r43","ch":"艹","var":"","py":"cǎo","hv":"Thảo","vi":"Cỏ cây, thực vật","tip":"Cỏ hoa, rau củ, trà, thuốc (茶, 菜, 药, 苹, 节, 花)"},
+        {"id":"r44","ch":"辶","var":"","py":"chuò","hv":"Sước","vi":"Bước đi, con đường","tip":"Liên quan di chuyển, khoảng cách (这, 远, 近, 还, 送, 进, 过)"},
+        {"id":"r45","ch":"阝","var":"","py":"fù/yì","hv":"Phụ / Ấp","vi":"Gò đất (trái) / Vùng đất (phải)","tip":"Trái là đồi/bậc (院, 附, 阴), phải là vùng/thành phố (那, 邮, 都)"},
+        {"id":"r46","ch":"门","var":"門","py":"mén","hv":"Môn","vi":"Cánh cửa","tip":"Hai cánh cổng (门, 问, 间, 闻, 闭, 闲)"},
+        {"id":"r47","ch":"马","var":"馬","py":"mǎ","hv":"Mã","vi":"Con ngựa","tip":"Liên quan ngựa hoặc mượn âm đọc (马, 妈, 吗, 骑, 验)"},
+        {"id":"r48","ch":"纟","var":"糸","py":"mì","hv":"Mịch","vi":"Sợi tơ, dây","tip":"Liên quan vải, buộc, kết nối, màu sắc (红, 绿, 给, 经, 练, 结)"}
+      ]
+    },
+    {
+      "id": "s4",
+      "label": "4 nét",
+      "desc": "Thiên nhiên, cơ thể và đồ vật quen thuộc",
+      "items": [
+        {"id":"r49","ch":"心","var":"忄","py":"xīn","hv":"Tâm","vi":"Trái tim, suy nghĩ","tip":"Tình cảm, tư duy nằm bên dưới (想, 思, 念, 您, 怎, 忘, 急)"},
+        {"id":"r50","ch":"手","var":"扌","py":"shǒu","hv":"Thủ","vi":"Bàn tay","tip":"Cầm nắm, thao tác (手, 看, 拿, 拜)"},
+        {"id":"r51","ch":"攵","var":"攴","py":"pū","hv":"Phộc","vi":"Đánh khẽ, hành động","tip":"Tay cầm gậy điều khiển (教, 放, 故, 政, 改, 数)"},
+        {"id":"r52","ch":"文","var":"","py":"wén","hv":"Văn","vi":"Chữ viết, văn hóa","tip":"Văn tự, hoa văn (文, 这, 刘)"},
+        {"id":"r53","ch":"方","var":"","py":"fāng","hv":"Phương","vi":"Phương hướng, hình vuông","tip":"Hướng đi, nơi chốn (方, 房, 旁, 放, 旅)"},
+        {"id":"r54","ch":"日","var":"","py":"rì","hv":"Nhật","vi":"Mặt trời, ngày","tip":"Thời gian, ánh sáng, mùa (日, 明, 时, 早, 晴, 暖, 星)"},
+        {"id":"r55","ch":"月","var":"","py":"yuè","hv":"Nguyệt / Nhục","vi":"Mặt trăng / Cơ thể","tip":"Thời gian (明, 期) hoặc bộ phận cơ thể (朋, 脑, 肚, 脸, 服)"},
+        {"id":"r56","ch":"木","var":"","py":"mù","hv":"Mộc","vi":"Cây gỗ","tip":"Cây cối, đồ gỗ, trái cây (木, 本, 桌, 椅, 校, 楼, 树, 梨)"},
+        {"id":"r57","ch":"欠","var":"","py":"qiàn","hv":"Khiếm","vi":"Thiếu, há miệng thở","tip":"Liên quan hơi thở, cảm xúc (欢, 歌, 饮, 次, 吹)"},
+        {"id":"r58","ch":"止","var":"","py":"zhǐ","hv":"Chỉ","vi":"Bàn chân, dừng lại","tip":"Bước chân dừng (止, 正, 步, 岁)"},
+        {"id":"r59","ch":"水","var":"氵","py":"shuǐ","hv":"Thủy","vi":"Nước","tip":"Dòng nước chảy (水, 永, 冰, 浆)"},
+        {"id":"r60","ch":"火","var":"灬","py":"huǒ","hv":"Hỏa","vi":"Lửa","tip":"Lửa, nhiệt, nấu nướng; 4 chấm 灬 ở đáy (火, 热, 点, 照, 灯, 烤)"},
+        {"id":"r61","ch":"父","var":"","py":"fù","hv":"Phụ","vi":"Người cha","tip":"Cha, đàn ông lớn tuổi (父, 爸, 爷)"},
+        {"id":"r62","ch":"牛","var":"牜","py":"niú","hv":"Ngưu","vi":"Con trâu, bò","tip":"Sừng bò (牛, 物, 特, 牧)"},
+        {"id":"r63","ch":"犭","var":"犬","py":"quǎn","hv":"Khuyển","vi":"Con chó, thú","tip":"Các loài động vật (狗, 猫, 猪, 猴, 独, 猜)"},
+        {"id":"r64","ch":"王","var":"玉","py":"yù","hv":"Ngọc / Vương","vi":"Viên ngọc, vua","tip":"Đá quý, bóng tròn (王, 玉, 玩, 班, 球, 现, 珍)"},
+        {"id":"r65","ch":"见","var":"見","py":"jiàn","hv":"Kiến","vi":"Nhìn thấy, gặp","tip":"Con mắt trên hai chân (见, 觉, 观, 现, 规)"},
+        {"id":"r66","ch":"贝","var":"貝","py":"bèi","hv":"Bối","vi":"Vỏ sò, tiền bạc","tip":"Tiền xưa làm bằng vỏ sò — liên quan mua bán (买, 卖, 贵, 费, 财, 货)"},
+        {"id":"r67","ch":"车","var":"車","py":"chē","hv":"Xa","vi":"Xe cộ","tip":"Phương tiện bánh xe (车, 辆, 轻, 较, 输, 转)"},
+        {"id":"r68","ch":"风","var":"風","py":"fēng","hv":"Phong","vi":"Gió","tip":"Gió thổi, phong cảnh (风, 飘)"},
+        {"id":"r69","ch":"饣","var":"食","py":"shí","hv":"Thực","vi":"Ăn uống, lương thực","tip":"Liên quan đồ ăn, nhà hàng (饭, 馆, 饿, 饮, 饺, 饼)"}
+      ]
+    },
+    {
+      "id": "s5",
+      "label": "5 nét",
+      "desc": "Bộ thủ chỉ giác quan, nông nghiệp, đời sống",
+      "items": [
+        {"id":"r70","ch":"生","var":"","py":"shēng","hv":"Sinh","vi":"Sinh ra, sống","tip":"Cây non mọc lên từ đất (生, 姓, 星, 胜)"},
+        {"id":"r71","ch":"田","var":"","py":"tián","hv":"Điền","vi":"Ruộng đồng","tip":"Mảnh ruộng chia 4 ô (田, 男, 留, 画, 界, 思)"},
+        {"id":"r72","ch":"白","var":"","py":"bái","hv":"Bạch","vi":"Màu trắng","tip":"Ánh sáng trắng (白, 百, 的, 拍, 怕)"},
+        {"id":"r73","ch":"目","var":"","py":"mù","hv":"Mục","vi":"Con mắt","tip":"Liên quan nhìn, ngủ, mắt (目, 看, 眼, 睛, 睡, 相, 着)"},
+        {"id":"r74","ch":"石","var":"","py":"shí","hv":"Thạch","vi":"Hòn đá","tip":"Đá, cứng, vỡ (石, 碗, 破, 研, 确)"},
+        {"id":"r75","ch":"示","var":"礻","py":"shì","hv":"Thị","vi":"Bàn thờ, lễ nghi, chúc","tip":"Liên quan thần linh, phúc lành, lễ hội (祝, 礼, 社, 视, 神, 福)"},
+        {"id":"r76","ch":"禾","var":"","py":"hé","hv":"Hòa","vi":"Cây lúa","tip":"Lúa gạo, mùa màng, phân chia (和, 秋, 种, 科, 租, 程)"},
+        {"id":"r77","ch":"立","var":"","py":"lì","hv":"Lập","vi":"Đứng thẳng","tip":"Người đứng trên mặt đất (立, 位, 站, 音, 旁, 端)"},
+        {"id":"r78","ch":"钅","var":"金","py":"jīn","hv":"Kim","vi":"Kim loại, tiền","tip":"Kim loại, tiền bạc, đồng hồ (钱, 银, 钟, 错, 铁, 锻, 锁)"},
+        {"id":"r79","ch":"衤","var":"衣","py":"yī","hv":"Y","vi":"Quần áo","tip":"Chú ý có 2 chấm bên phải (khác 礻 chỉ có 1 chấm!): 裤, 衬, 衫, 补, 被"},
+        {"id":"r80","ch":"疒","var":"","py":"nè","hv":"Nạch","vi":"Bệnh tật","tip":"Người nằm trên giường bệnh (病, 疼, 痛, 瘦, 疲)"}
+      ]
+    },
+    {
+      "id": "s6+",
+      "label": "6+ nét",
+      "desc": "Bộ thủ phức hợp giàu ý nghĩa hình tượng",
+      "items": [
+        {"id":"r81","ch":"竹","var":"⺮","py":"zhú","hv":"Trúc","vi":"Cây tre, đồ tre giấy","tip":"Hai cụm lá tre trên đầu (笑, 笔, 第, 等, 算, 简, 篮)"},
+        {"id":"r82","ch":"米","var":"","py":"mǐ","hv":"Mễ","vi":"Hạt gạo","tip":"Lương thực, ngũ cốc (米, 粉, 糕, 糖, 精, 类)"},
+        {"id":"r83","ch":"羊","var":"","py":"yáng","hv":"Dương","vi":"Con dê, cừu","tip":"Tốt đẹp, tươi ngon (美, 样, 鲜, 群, 差)"},
+        {"id":"r84","ch":"耳","var":"","py":"ěr","hv":"Nhĩ","vi":"Cái tai","tip":"Nghe, liên lạc, âm thanh (耳, 闻, 联, 职, 聪, 聊)"},
+        {"id":"r85","ch":"衣","var":"衤","py":"yī","hv":"Y","vi":"Áo, trang phục","tip":"Quần áo, túi, mặc (衣, 装, 袋, 表, 裹)"},
+        {"id":"r86","ch":"走","var":"","py":"zǒu","hv":"Tẩu","vi":"Đi bộ, chạy","tip":"Bước đi nhanh (走, 起, 超, 越, 赶, 趣)"},
+        {"id":"r87","ch":"足","var":"⻊","py":"zú","hv":"Túc","vi":"Bàn chân","tip":"Động tác bằng chân (足, 跑, 跳, 踢, 路, 跟, 距)"},
+        {"id":"r88","ch":"身","var":"","py":"shēn","hv":"Thân","vi":"Thân thể","tip":"Cơ thể người (身, 谢, 躺, 躲)"},
+        {"id":"r89","ch":"雨","var":"","py":"yǔ","hv":"Vũ","vi":"Mưa, thời tiết","tip":"Hiện tượng thời tiết (雨, 雪, 云, 雷, 零, 需, 露)"},
+        {"id":"r90","ch":"青","var":"","py":"qīng","hv":"Thanh","vi":"Màu xanh","tip":"Thường làm phần biểu âm qīng/qíng (请, 晴, 情, 清, 精)"},
+        {"id":"r91","ch":"音","var":"","py":"yīn","hv":"Âm","vi":"Âm thanh","tip":"Tiếng động, ý nghĩa (音, 意, 响, 暗)"},
+        {"id":"r92","ch":"页","var":"頁","py":"yè","hv":"Hiệt","vi":"Cái đầu, trang giấy","tip":"Liên quan đầu mặt, thứ tự (页, 题, 颜, 须, 顺, 领, 烦)"},
+        {"id":"r93","ch":"鱼","var":"魚","py":"yú","hv":"Ngư","vi":"Con cá","tip":"Loài cá, tươi ngon (鱼, 鲜, 鲁)"},
+        {"id":"r94","ch":"鸟","var":"鳥","py":"niǎo","hv":"Điểu","vi":"Con chim","tip":"Loài chim, gia cầm (鸟, 鸡, 鸭, 鹅)"}
+      ]
+    }
+  ]
+}
